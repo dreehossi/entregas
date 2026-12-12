@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Entregas - Entregador</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header><h1>Modo entregador</h1><a href="/">Sou cliente</a></header>
+<main>
+  <div class="card">
+    <h2>As minhas entregas</h2>
+    <p id="gps" class="vazio">GPS desligado.</p>
+    <div id="minhas"></div>
+  </div>
+  <div class="card">
+    <h2>Pedidos disponíveis</h2>
+    <div id="abertos"></div>
+  </div>
+</main>
+<script>
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const $ = id => document.getElementById(id);
+const aceites = () => { try { return JSON.parse(localStorage.aceites || "[]"); } catch { return []; } };
+let ws = null, watchId = null, ativos = [];
+
+function ligar() {
+  if (ws && ws.readyState <= 1) return;
+  ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
+}
+
+function enviar(msg) {
+  ligar();
+  const t = JSON.stringify(msg);
+  if (ws.readyState === 1) ws.send(t);
+  else ws.addEventListener("open", () => ws.send(t), { once: true });
+}
+
+function atualizarGps() {
+  if (ativos.length && watchId === null) {
+    if (!navigator.geolocation) { $("gps").textContent = "Este navegador não suporta GPS."; return; }
+    watchId = navigator.geolocation.watchPosition(p => {
+      ativos.forEach(id => enviar({ type: "pos", id, lat: p.coords.latitude, lng: p.coords.longitude }));
+      $("gps").textContent = "GPS ligado: o cliente vê a tua posição. Mantém esta página aberta.";
+    }, () => {
+      $("gps").textContent = "Sem localização. Ativa o GPS e permite o acesso ao local.";
+    }, { enableHighAccuracy: true });
+  }
+  if (!ativos.length && watchId !== null) {
+    navigator.geolocation.clearWatch(watchId);
+    watchId = null;
+    $("gps").textContent = "GPS desligado.";
+  }
+}
+
+const cartao = (o, botao) => `
+  <div class="pedido">
+    <div class="rota">${esc(o.descricao)}: ${esc(o.origem)} → ${esc(o.destino)}</div>
+    <div class="preco">${esc(o.preco)} Kz</div>
+    ${botao}
+  </div>`;
+
+async function carregar() {
+  let todos;
+  try { todos = await (await fetch("/api/orders")).json(); } catch { return; }
+  const meus = aceites();
+  const minhas = todos.filter(o => meus.includes(o.id) && o.status === "aceito");
+  const abertos = todos.filter(o => o.status === "aberto").reverse();
+  ativos = minhas.map(o => o.id);
+  $("minhas").innerHTML = minhas.length
+    ? minhas.map(o => cartao(o, `<button data-entregar="${o.id}">Marcar como entregue</button>`)).join("")
+    : `<p class="vazio">Ainda não aceitaste nenhuma entrega.</p>`;
+  $("abertos").innerHTML = abertos.length
+    ? abertos.map(o => cartao(o, `<button data-aceitar="${o.id}">Aceitar entrega</button>`)).join("")
+    : `<p class="vazio">Sem pedidos por agora. A lista atualiza sozinha.</p>`;
+  atualizarGps();
+}
+
+document.addEventListener("click", async e => {
+  const a = e.target.dataset.aceitar, f = e.target.dataset.entregar;
+  if (a) {
+    await fetch(`/api/orders/${a}/accept`, { method: "POST" });
+    localStorage.aceites = JSON.stringify([...aceites(), a]);
+    carregar();
+  }
+  if (f) {
+    await fetch(`/api/orders/${f}/deliver`, { method: "POST" });
+    localStorage.aceites = JSON.stringify(aceites().filter(i => i !== f));
+    carregar();
+  }
+});
+
+carregar();
+setInterval(carregar, 4000);
+</script>
+</body>
+</html>
