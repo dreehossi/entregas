@@ -3,76 +3,84 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Entregas</title>
+<title>Entregas - Cliente</title>
+<link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<style>body{font-family:sans-serif;margin:0;padding:12px}#map{height:50vh;margin-top:12px}input{margin:2px;padding:6px}</style>
 </head>
 <body>
-<h2>Cliente: pedir entrega</h2>
-<input id="desc" placeholder="Encomenda">
-<input id="orig" placeholder="Origem">
-<input id="dest" placeholder="Destino">
-<input id="preco" type="number" placeholder="Preço">
-<button onclick="criar()">Publicar</button>
-
-<h2>Pedidos</h2>
-<div id="lista"></div>
-<div id="map"></div>
-
+<header><h1>Entregas Luanda</h1><a href="/courier.html">Sou entregador</a></header>
+<main>
+  <div class="card">
+    <h2>Pedir entrega</h2>
+    <label>Encomenda</label><input id="desc" placeholder="Ex: caixa pequena">
+    <label>Origem</label><input id="orig" placeholder="Ex: Talatona">
+    <label>Destino</label><input id="dest" placeholder="Ex: Viana">
+    <label>Preço (Kz)</label><input id="preco" type="number" inputmode="numeric" placeholder="3000">
+    <p id="erro" class="vazio" style="color:#b91c1c"></p>
+    <button onclick="criar()">Publicar pedido</button>
+  </div>
+  <div class="card"><h2>Os meus pedidos</h2><div id="lista"></div></div>
+  <div class="card">
+    <h2>Mapa em tempo real</h2>
+    <p id="info" class="vazio">Toca em Seguir no mapa num pedido aceito.</p>
+    <div id="mapa"></div>
+  </div>
+</main>
 <script>
-const map = L.map("map").setView([-8.839, 13.289], 12);
-L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "© OpenStreetMap" }).addTo(map);
-let marker = null, ws = null, watchId = null;
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const $ = id => document.getElementById(id);
+const meus = () => { try { return JSON.parse(localStorage.meus || "[]"); } catch { return []; } };
+const mapa = L.map("mapa").setView([-8.839, 13.289], 12);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "© OpenStreetMap" }).addTo(mapa);
+let marker = null, ws = null;
 
 async function criar() {
-  await fetch("/api/orders", { method: "POST", body: JSON.stringify({
-    descricao: desc.value, origem: orig.value, destino: dest.value, preco: preco.value }) });
+  const d = { descricao: $("desc").value.trim(), origem: $("orig").value.trim(),
+    destino: $("dest").value.trim(), preco: $("preco").value };
+  if (!d.descricao || !d.origem || !d.destino || !d.preco) { $("erro").textContent = "Preenche todos os campos."; return; }
+  $("erro").textContent = "";
+  const o = await (await fetch("/api/orders", { method: "POST", body: JSON.stringify(d) })).json();
+  localStorage.meus = JSON.stringify([...meus(), o.id]);
+  ["desc","orig","dest","preco"].forEach(i => $(i).value = "");
   carregar();
 }
 
 async function carregar() {
-  const os = await (await fetch("/api/orders")).json();
-  lista.innerHTML = os.map(o => `<p><b>${o.descricao}</b> ${o.origem} → ${o.destino} | ${o.preco} Kz | ${o.status}
-    <button onclick="aceitar('${o.id}')">Sou entregador: aceitar</button>
-    <button onclick="seguir('${o.id}')">Seguir no mapa</button>
-    <button onclick="entregue('${o.id}')">Entregue</button></p>`).join("");
+  const todos = await (await fetch("/api/orders")).json();
+  const ids = meus();
+  const os = todos.filter(o => ids.includes(o.id)).reverse();
+  $("lista").innerHTML = os.length ? os.map(o => `
+    <div class="pedido">
+      <div class="rota">${esc(o.descricao)}: ${esc(o.origem)} → ${esc(o.destino)}</div>
+      <div class="preco">${esc(o.preco)} Kz</div>
+      <span class="estado ${o.status}">${o.status}</span>
+      ${o.status === "aceito" ? `<button class="sec" data-seguir="${o.id}">Seguir no mapa</button>` : ""}
+    </div>`).join("") : `<p class="vazio">Ainda não fizeste nenhum pedido.</p>`;
 }
 
-function conectar() {
-  if (!ws) ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
-  return ws;
-}
+$("lista").addEventListener("click", e => {
+  const id = e.target.dataset.seguir;
+  if (id) seguir(id);
+});
 
 function seguir(id) {
-  const s = conectar();
-  const enviar = () => s.send(JSON.stringify({ type: "watch", id }));
-  s.readyState === 1 ? enviar() : s.addEventListener("open", enviar);
-  s.onmessage = e => {
+  if (ws) ws.close();
+  ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
+  ws.onopen = () => ws.send(JSON.stringify({ type: "watch", id }));
+  ws.onmessage = e => {
     const o = JSON.parse(e.data);
-    if (o.lat == null) return;
-    if (!marker) marker = L.marker([o.lat, o.lng]).addTo(map);
+    if (o.lat == null) { $("info").textContent = "À espera da localização do entregador..."; return; }
+    $("info").textContent = "Entregador a caminho. Atualiza sozinho.";
+    if (!marker) marker = L.marker([o.lat, o.lng]).addTo(mapa);
     marker.setLatLng([o.lat, o.lng]);
-    map.setView([o.lat, o.lng], 15);
+    mapa.setView([o.lat, o.lng], 15);
+    if (o.status === "entregue") { $("info").textContent = "Entrega concluída."; carregar(); }
   };
 }
 
-async function aceitar(id) {
-  await fetch(`/api/orders/${id}/accept`, { method: "POST" });
-  const s = conectar();
-  watchId = navigator.geolocation.watchPosition(p => {
-    const msg = JSON.stringify({ type: "pos", id, lat: p.coords.latitude, lng: p.coords.longitude });
-    s.readyState === 1 ? s.send(msg) : s.addEventListener("open", () => s.send(msg));
-  }, console.error, { enableHighAccuracy: true });
-  carregar();
-}
-
-async function entregue(id) {
-  await fetch(`/api/orders/${id}/deliver`, { method: "POST" });
-  if (watchId) navigator.geolocation.clearWatch(watchId);
-  carregar();
-}
 carregar();
+setInterval(carregar, 5000);
 </script>
 </body>
 </html>
