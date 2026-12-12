@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Entregas</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>body{font-family:sans-serif;margin:0;padding:12px}#map{height:50vh;margin-top:12px}input{margin:2px;padding:6px}</style>
+</head>
+<body>
+<h2>Cliente: pedir entrega</h2>
+<input id="desc" placeholder="Encomenda">
+<input id="orig" placeholder="Origem">
+<input id="dest" placeholder="Destino">
+<input id="preco" type="number" placeholder="Preço">
+<button onclick="criar()">Publicar</button>
+
+<h2>Pedidos</h2>
+<div id="lista"></div>
+<div id="map"></div>
+
+<script>
+const map = L.map("map").setView([-8.839, 13.289], 12);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "© OpenStreetMap" }).addTo(map);
+let marker = null, ws = null, watchId = null;
+
+async function criar() {
+  await fetch("/api/orders", { method: "POST", body: JSON.stringify({
+    descricao: desc.value, origem: orig.value, destino: dest.value, preco: preco.value }) });
+  carregar();
+}
+
+async function carregar() {
+  const os = await (await fetch("/api/orders")).json();
+  lista.innerHTML = os.map(o => `<p><b>${o.descricao}</b> ${o.origem} → ${o.destino} | ${o.preco} Kz | ${o.status}
+    <button onclick="aceitar('${o.id}')">Sou entregador: aceitar</button>
+    <button onclick="seguir('${o.id}')">Seguir no mapa</button>
+    <button onclick="entregue('${o.id}')">Entregue</button></p>`).join("");
+}
+
+function conectar() {
+  if (!ws) ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
+  return ws;
+}
+
+function seguir(id) {
+  const s = conectar();
+  const enviar = () => s.send(JSON.stringify({ type: "watch", id }));
+  s.readyState === 1 ? enviar() : s.addEventListener("open", enviar);
+  s.onmessage = e => {
+    const o = JSON.parse(e.data);
+    if (o.lat == null) return;
+    if (!marker) marker = L.marker([o.lat, o.lng]).addTo(map);
+    marker.setLatLng([o.lat, o.lng]);
+    map.setView([o.lat, o.lng], 15);
+  };
+}
+
+async function aceitar(id) {
+  await fetch(`/api/orders/${id}/accept`, { method: "POST" });
+  const s = conectar();
+  watchId = navigator.geolocation.watchPosition(p => {
+    const msg = JSON.stringify({ type: "pos", id, lat: p.coords.latitude, lng: p.coords.longitude });
+    s.readyState === 1 ? s.send(msg) : s.addEventListener("open", () => s.send(msg));
+  }, console.error, { enableHighAccuracy: true });
+  carregar();
+}
+
+async function entregue(id) {
+  await fetch(`/api/orders/${id}/deliver`, { method: "POST" });
+  if (watchId) navigator.geolocation.clearWatch(watchId);
+  carregar();
+}
+carregar();
+</script>
+</body>
+</html>
