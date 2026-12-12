@@ -3,10 +3,22 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0f766e">
+<link rel="manifest" href="/manifest.json">
 <title>Entregas - Cliente</title>
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+#overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:flex-end;z-index:1000}
+#overlay.aberto{display:flex}
+.sheet{background:#fff;width:100%;border-radius:20px 20px 0 0;padding:12px 16px 20px;max-height:85vh}
+.puxador{width:44px;height:5px;background:#cbd5d1;border-radius:99px;margin:0 auto 12px}
+.sheet-topo{display:flex;justify-content:space-between;align-items:center}
+.sheet-topo h2{font-size:16px;margin:0}
+.fechar{width:auto;margin:0;padding:6px 12px;background:#fff;color:var(--cor);border:1px solid var(--cor)}
+#mapa{height:55vh;border-radius:12px;margin-top:10px}
+</style>
 </head>
 <body>
 <header><h1>Entregas Luanda</h1><a href="/courier.html">Sou entregador</a></header>
@@ -21,19 +33,22 @@
     <button onclick="criar()">Publicar pedido</button>
   </div>
   <div class="card"><h2>Os meus pedidos</h2><div id="lista"></div></div>
-  <div class="card">
-    <h2>Mapa em tempo real</h2>
-    <p id="info" class="vazio">Toca em Seguir no mapa num pedido aceito.</p>
+</main>
+
+<div id="overlay">
+  <div class="sheet">
+    <div class="puxador"></div>
+    <div class="sheet-topo"><h2>Entregador em tempo real</h2><button class="fechar" onclick="fecharMapa()">Fechar</button></div>
+    <p id="info" class="vazio"></p>
     <div id="mapa"></div>
   </div>
-</main>
+</div>
+
 <script>
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const $ = id => document.getElementById(id);
 const meus = () => { try { return JSON.parse(localStorage.meus || "[]"); } catch { return []; } };
-const mapa = L.map("mapa").setView([-8.839, 13.289], 12);
-L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "© OpenStreetMap" }).addTo(mapa);
-let marker = null, ws = null;
+let mapa = null, marker = null, ws = null;
 
 async function criar() {
   const d = { descricao: $("desc").value.trim(), origem: $("orig").value.trim(),
@@ -55,33 +70,55 @@ async function carregar() {
       <div class="rota">${esc(o.descricao)}: ${esc(o.origem)} → ${esc(o.destino)}</div>
       <div class="preco">${esc(o.preco)} Kz</div>
       <span class="estado ${o.status}">${o.status}</span>
-      ${o.status === "aceito" ? `<button class="sec" data-seguir="${o.id}">Seguir no mapa</button>` : ""}
+      <button class="sec" data-mapa="${o.id}">Abrir mapa</button>
     </div>`).join("") : `<p class="vazio">Ainda não fizeste nenhum pedido.</p>`;
 }
 
 $("lista").addEventListener("click", e => {
-  const id = e.target.dataset.seguir;
-  if (id) seguir(id);
+  const id = e.target.dataset.mapa;
+  if (id) abrirMapa(id);
 });
+$("overlay").addEventListener("click", e => { if (e.target === $("overlay")) fecharMapa(); });
 
-function seguir(id) {
+function abrirMapa(id) {
+  $("overlay").classList.add("aberto");
+  if (!mapa) {
+    mapa = L.map("mapa").setView([-8.839, 13.289], 12);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "© OpenStreetMap" }).addTo(mapa);
+  }
+  setTimeout(() => mapa.invalidateSize(), 250);
+  if (marker) { mapa.removeLayer(marker); marker = null; }
+  $("info").textContent = "A ligar...";
   if (ws) ws.close();
   ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
   ws.onopen = () => ws.send(JSON.stringify({ type: "watch", id }));
   ws.onmessage = e => {
     const o = JSON.parse(e.data);
-    if (o.lat == null) { $("info").textContent = "À espera da localização do entregador..."; return; }
-    $("info").textContent = "Entregador a caminho. Atualiza sozinho.";
+    if (o.status === "entregue") { $("info").textContent = "Entrega concluída."; carregar(); }
+    if (o.lat == null) {
+      if (o.status !== "entregue") $("info").textContent = o.status === "aberto"
+        ? "Ainda sem entregador. O mapa atualiza quando alguém aceitar."
+        : "À espera da localização do entregador...";
+      return;
+    }
+    if (o.status !== "entregue") $("info").textContent = "Entregador a caminho. Atualiza sozinho.";
     if (!marker) marker = L.marker([o.lat, o.lng]).addTo(mapa);
     marker.setLatLng([o.lat, o.lng]);
     mapa.setView([o.lat, o.lng], 15);
-    if (o.status === "entregue") { $("info").textContent = "Entrega concluída."; carregar(); }
   };
+}
+
+function fecharMapa() {
+  $("overlay").classList.remove("aberto");
+  if (ws) { ws.close(); ws = null; }
 }
 
 carregar();
 setInterval(carregar, 5000);
 </script>
-  <script src="/pagamento.js"></script>
+<script src="/pagamento.js"></script>
+<script>
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+</script>
 </body>
 </html>
