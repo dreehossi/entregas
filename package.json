@@ -1,0 +1,4 @@
+{
+  "name": "entregas",
+  "scripts": { "start": "bun run server.ts" }
+}
