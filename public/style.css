@@ -1,0 +1,24 @@
+:root{--cor:#0f766e;--cor-escura:#115e59;--fundo:#f4f6f5;--texto:#14211f;--suave:#5b6b68;--borda:#dde5e3}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--fundo);color:var(--texto)}
+header{background:var(--cor);color:#fff;padding:14px 16px;display:flex;justify-content:space-between;align-items:center}
+header h1{font-size:18px;margin:0}
+header a{color:#fff;font-size:14px;text-decoration:none;border:1px solid rgba(255,255,255,.6);padding:6px 10px;border-radius:8px}
+main{max-width:640px;margin:0 auto;padding:16px}
+.card{background:#fff;border:1px solid var(--borda);border-radius:14px;padding:16px;margin-bottom:14px}
+.card h2{font-size:16px;margin:0 0 12px}
+label{display:block;font-size:13px;color:var(--suave);margin:10px 0 4px}
+input{width:100%;padding:12px;border:1px solid var(--borda);border-radius:10px;font-size:16px}
+button{width:100%;padding:12px;margin-top:12px;border:0;border-radius:10px;background:var(--cor);color:#fff;font-size:16px;font-weight:600}
+button.sec{background:#fff;color:var(--cor);border:1px solid var(--cor)}
+button:active{background:var(--cor-escura)}
+.pedido{border-top:1px solid var(--borda);padding:12px 0}
+.pedido:first-child{border-top:0}
+.rota{font-weight:600}
+.preco{color:var(--suave);font-size:14px;margin:4px 0}
+.estado{display:inline-block;font-size:12px;padding:3px 8px;border-radius:99px;background:#e2e8f0}
+.estado.aberto{background:#fef3c7;color:#92400e}
+.estado.aceito{background:#dbeafe;color:#1e40af}
+.estado.entregue{background:#dcfce7;color:#166534}
+.vazio{color:var(--suave);font-size:14px}
+#mapa{height:300px;border-radius:12px;margin-top:10px}
