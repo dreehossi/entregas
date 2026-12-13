@@ -3,12 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0f766e">
+<link rel="manifest" href="/manifest.json">
 <title>Entregas - Entregador</title>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <header><h1>Modo entregador</h1><a href="/">Sou cliente</a></header>
 <main>
+  <div class="card" id="cartaoKyc"></div>
   <div class="card">
     <h2>As minhas entregas</h2>
     <p id="gps" class="vazio">GPS desligado.</p>
@@ -23,13 +26,12 @@
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const $ = id => document.getElementById(id);
 const aceites = () => { try { return JSON.parse(localStorage.aceites || "[]"); } catch { return []; } };
-let ws = null, watchId = null, ativos = [];
+let courier = null, ws = null, watchId = null, ativos = [], ultimo = "";
 
 function ligar() {
   if (ws && ws.readyState <= 1) return;
   ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
 }
-
 function enviar(msg) {
   ligar();
   const t = JSON.stringify(msg);
@@ -37,11 +39,97 @@ function enviar(msg) {
   else ws.addEventListener("open", () => ws.send(t), { once: true });
 }
 
+function reduzir(file) {
+  return new Promise(res => {
+    const img = new Image();
+    img.onload = () => {
+      const s = Math.min(1, 1280 / Math.max(img.width, img.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(img.src);
+      c.toBlob(b => res(new File([b], "foto.jpg", { type: "image/jpeg" })), "image/jpeg", 0.8);
+    };
+    img.onerror = () => res(file);
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+async function carregarCourier() {
+  const id = localStorage.courierId;
+  courier = null;
+  if (id) {
+    try {
+      const r = await fetch("/api/couriers/" + id);
+      if (r.ok) courier = await r.json();
+      else if (r.status === 404) localStorage.removeItem("courierId");
+    } catch {}
+  }
+  desenharKyc();
+}
+
+function desenharKyc() {
+  const chave = courier ? courier.id + courier.kyc : "sem";
+  if (chave === ultimo) return;
+  ultimo = chave;
+  const el = $("cartaoKyc");
+  if (!courier) {
+    el.innerHTML = `
+      <h2>Criar conta de entregador</h2>
+      <p class="vazio">Envia os teus dados para verificação. Só podes aceitar entregas depois de aprovado.</p>
+      <form id="kycForm">
+        <label>Nome completo</label><input name="nome" required>
+        <label>Telemóvel</label><input name="telefone" type="tel" inputmode="numeric" maxlength="9" placeholder="9XXXXXXXX" required>
+        <label>Documento de identidade (foto)</label><input name="documento" type="file" accept="image/*" required>
+        <label>Selfie</label><input name="selfie" type="file" accept="image/*" capture="user" required>
+        <p id="kycMsg" class="vazio"></p>
+        <button>Enviar para verificação</button>
+      </form>`;
+    return;
+  }
+  const textos = {
+    pendente: "A aguardar aprovação. Podes ver os pedidos, mas só aceitas depois de aprovado.",
+    aprovado: "Verificado. Já podes aceitar entregas.",
+    rejeitado: "A verificação foi recusada. Contacta o suporte."
+  };
+  const cls = { pendente: "aberto", aprovado: "entregue", rejeitado: "" }[courier.kyc];
+  const extra = courier.kyc === "rejeitado" ? ' style="background:#fee2e2;color:#991b1b"' : "";
+  el.innerHTML = `<h2>Verificação (KYC)</h2>
+    <p><b>${esc(courier.nome)}</b> <span class="estado ${cls}"${extra}>${esc(courier.kyc)}</span></p>
+    <p class="vazio">${textos[courier.kyc]}</p>`;
+}
+
+document.addEventListener("submit", async e => {
+  if (e.target.id !== "kycForm") return;
+  e.preventDefault();
+  const f = e.target, msg = $("kycMsg"), btn = f.querySelector("button");
+  const doc = f.documento.files[0], selfie = f.selfie.files[0];
+  if (!doc || !selfie) { msg.textContent = "Escolhe o documento e a selfie."; return; }
+  btn.disabled = true; msg.textContent = "A enviar...";
+  const fd = new FormData();
+  fd.append("nome", f.nome.value.trim());
+  fd.append("telefone", f.telefone.value.trim());
+  fd.append("documento", await reduzir(doc));
+  fd.append("selfie", await reduzir(selfie));
+  try {
+    const r = await fetch("/api/couriers", { method: "POST", body: fd });
+    if (!r.ok) throw new Error();
+    const c = await r.json();
+    localStorage.courierId = c.id;
+    ultimo = "";
+    await carregarCourier();
+    carregar();
+  } catch {
+    msg.textContent = "Não foi possível enviar. Confirma o telemóvel (9 dígitos, começa por 9) e tenta outra vez.";
+    btn.disabled = false;
+  }
+});
+
 function atualizarGps() {
   if (ativos.length && watchId === null) {
     if (!navigator.geolocation) { $("gps").textContent = "Este navegador não suporta GPS."; return; }
     watchId = navigator.geolocation.watchPosition(p => {
-      ativos.forEach(id => enviar({ type: "pos", id, lat: p.coords.latitude, lng: p.coords.longitude }));
+      ativos.forEach(id => enviar({ type: "pos", id, courierId: localStorage.courierId, lat: p.coords.latitude, lng: p.coords.longitude }));
       $("gps").textContent = "GPS ligado: o cliente vê a tua posição. Mantém esta página aberta.";
     }, () => {
       $("gps").textContent = "Sem localização. Ativa o GPS e permite o acesso ao local.";
@@ -62,35 +150,43 @@ const cartao = (o, botao) => `
   </div>`;
 
 async function carregar() {
+  if (localStorage.courierId) await carregarCourier();
   let todos;
   try { todos = await (await fetch("/api/orders")).json(); } catch { return; }
   const meus = aceites();
   const minhas = todos.filter(o => meus.includes(o.id) && o.status === "aceito");
   const abertos = todos.filter(o => o.status === "aberto").reverse();
+  const verificado = courier && courier.kyc === "aprovado";
   ativos = minhas.map(o => o.id);
   $("minhas").innerHTML = minhas.length
     ? minhas.map(o => cartao(o, `<button data-entregar="${o.id}">Marcar como entregue</button>`)).join("")
     : `<p class="vazio">Ainda não aceitaste nenhuma entrega.</p>`;
   $("abertos").innerHTML = abertos.length
-    ? abertos.map(o => cartao(o, `<button data-aceitar="${o.id}">Aceitar entrega</button>`)).join("")
+    ? abertos.map(o => cartao(o, verificado
+        ? `<button data-aceitar="${o.id}">Aceitar entrega</button>`
+        : `<button disabled style="opacity:.5">Verificação necessária para aceitar</button>`)).join("")
     : `<p class="vazio">Sem pedidos por agora. A lista atualiza sozinha.</p>`;
   atualizarGps();
 }
 
 document.addEventListener("click", async e => {
   const a = e.target.dataset.aceitar, f = e.target.dataset.entregar;
+  const corpo = JSON.stringify({ courierId: localStorage.courierId });
   if (a) {
-    await fetch(`/api/orders/${a}/accept`, { method: "POST" });
-    localStorage.aceites = JSON.stringify([...aceites(), a]);
+    const r = await fetch(`/api/orders/${a}/accept`, { method: "POST", body: corpo });
+    if (r.ok) localStorage.aceites = JSON.stringify([...aceites(), a]);
+    else alert(r.status === 403 ? "Ainda não estás verificado."
+      : r.status === 409 ? "Este pedido já foi aceite por outro entregador." : "Não foi possível aceitar.");
     carregar();
   }
   if (f) {
-    await fetch(`/api/orders/${f}/deliver`, { method: "POST" });
+    await fetch(`/api/orders/${f}/deliver`, { method: "POST", body: corpo });
     localStorage.aceites = JSON.stringify(aceites().filter(i => i !== f));
     carregar();
   }
 });
 
+carregarCourier();
 carregar();
 setInterval(carregar, 4000);
 </script>
