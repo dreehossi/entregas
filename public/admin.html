@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Entregas - Admin</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+.fotos{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.fotos img{width:100%;min-height:80px;object-fit:cover;border-radius:10px;border:1px solid var(--borda);background:#eee}
+.par{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.rej{background:#fff;color:#b91c1c;border:1px solid #b91c1c}
+</style>
+</head>
+<body>
+<header><h1>Painel admin</h1><a href="/">Início</a></header>
+<main>
+  <div class="card" id="entrar">
+    <h2>Entrar</h2>
+    <label>Palavra-passe de administrador</label>
+    <input id="tok" type="password" autocomplete="off">
+    <p id="erro" class="vazio" style="color:#b91c1c"></p>
+    <button id="btnEntrar">Entrar</button>
+  </div>
+  <div class="card" id="painel" style="display:none">
+    <h2>Entregadores por aprovar</h2>
+    <div id="lista"></div>
+    <button class="sec" id="atualizar">Atualizar lista</button>
+    <button class="sec" id="sair">Sair</button>
+  </div>
+</main>
+<script>
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const $ = id => document.getElementById(id);
+let token = sessionStorage.adminToken || "";
+const H = () => ({ "x-admin-token": token });
+
+async function foto(path, img) {
+  try {
+    const r = await fetch("/" + path, { headers: H() });
+    if (r.ok) img.src = URL.createObjectURL(await r.blob());
+  } catch {}
+}
+
+function sair() {
+  token = ""; sessionStorage.removeItem("adminToken");
+  $("painel").style.display = "none"; $("entrar").style.display = "block";
+}
+
+async function carregar() {
+  const r = await fetch("/api/admin/couriers", { headers: H() });
+  if (r.status === 403) { sair(); $("erro").textContent = "Palavra-passe errada."; return; }
+  const lista = await r.json();
+  $("erro").textContent = "";
+  $("entrar").style.display = "none"; $("painel").style.display = "block";
+  $("lista").innerHTML = lista.length ? lista.map(c => `
+    <div class="pedido">
+      <div class="rota">${esc(c.nome)}</div>
+      <div class="preco">${esc(c.telefone)}</div>
+      <div class="fotos">
+        <img alt="Documento" data-src="${esc(c.docPath)}">
+        <img alt="Selfie" data-src="${esc(c.selfiePath)}">
+      </div>
+      <div class="par">
+        <button data-ok="${esc(c.id)}">Aprovar</button>
+        <button class="rej" data-no="${esc(c.id)}">Rejeitar</button>
+      </div>
+    </div>`).join("") : `<p class="vazio">Ninguém à espera de aprovação.</p>`;
+  document.querySelectorAll("#lista img").forEach(i => foto(i.dataset.src, i));
+}
+
+$("btnEntrar").onclick = () => {
+  token = $("tok").value.trim();
+  if (!token) { $("erro").textContent = "Escreve a palavra-passe."; return; }
+  sessionStorage.adminToken = token;
+  carregar();
+};
+$("atualizar").onclick = carregar;
+$("sair").onclick = sair;
+
+$("lista").addEventListener("click", async e => {
+  const ok = e.target.dataset.ok, no = e.target.dataset.no;
+  const id = ok || no;
+  if (!id) return;
+  if (no && !confirm("Rejeitar este entregador?")) return;
+  await fetch(`/api/admin/couriers/${id}/${ok ? "approve" : "reject"}`, { method: "POST", headers: H() });
+  carregar();
+});
+
+if (token) carregar();
+</script>
+</body>
+</html>
