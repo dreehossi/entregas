@@ -1,4 +1,6 @@
 {
-  "name": "entregas",
+  "name": "entregas-luanda",
+  "version": "2.0.0",
+  "private": true,
   "scripts": { "start": "bun run server.ts" }
 }
