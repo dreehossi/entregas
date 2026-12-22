@@ -2,93 +2,354 @@
 <html lang="pt">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#fff7f1">
 <meta name="robots" content="noindex">
-<title>Entregas - Admin</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<title>Administração - Entregas Luanda</title>
 <link rel="stylesheet" href="/style.css">
-<style>
-.fotos{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
-.fotos img{width:100%;min-height:80px;object-fit:cover;border-radius:10px;border:1px solid var(--borda);background:#eee}
-.par{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.rej{background:#fff;color:#b91c1c;border:1px solid #b91c1c}
-</style>
 </head>
 <body>
-<header><h1>Painel admin</h1><a href="/">Início</a></header>
-<main>
-  <div class="card" id="entrar">
-    <h2>Entrar</h2>
-    <label>Palavra-passe de administrador</label>
-    <input id="tok" type="password" autocomplete="off">
-    <p id="erro" class="vazio" style="color:#b91c1c"></p>
-    <button id="btnEntrar">Entrar</button>
+<header class="topo">
+  <div class="marca">
+    <svg viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="130" fill="#16181d"/><path d="M256 92c-66 0-118 50-118 112 0 84 118 216 118 216s118-132 118-216c0-62-52-112-118-112z" fill="#ff6a13"/><rect x="204" y="160" width="104" height="90" rx="12" fill="#fff"/></svg>
+    Administração
   </div>
-  <div class="card" id="painel" style="display:none">
-    <h2>Entregadores por aprovar</h2>
-    <div id="lista"></div>
-    <button class="sec" id="atualizar">Atualizar lista</button>
-    <button class="sec" id="sair">Sair</button>
-  </div>
+  <button type="button" class="link-topo" id="bSair" hidden style="font-family:inherit;cursor:pointer">Sair</button>
+</header>
+
+<main class="conteudo" style="padding-bottom:40px">
+  <!-- entrada -->
+  <section id="vLogin">
+    <div class="card" style="margin-top:20px">
+      <h2>Entrar</h2>
+      <p class="suave" style="font-size:14px;margin:6px 0 0">Escreve a palavra-passe de administrador (a que definiste em ADMIN_TOKEN no Render).</p>
+      <label for="senha">Palavra-passe</label>
+      <input id="senha" type="password" autocomplete="current-password">
+      <p class="erro" id="erroLogin"></p>
+      <button type="button" class="btn preto" id="bEntrar">Entrar</button>
+    </div>
+  </section>
+
+  <!-- painel -->
+  <section id="vPainel" hidden>
+    <div class="abas" id="abas">
+      <button type="button" class="ativo" data-aba="pResumo">Resumo</button>
+      <button type="button" data-aba="pEnt" id="abaEnt">Entregadores</button>
+      <button type="button" data-aba="pPed">Pedidos</button>
+    </div>
+    <div id="pResumo" class="vista ativa"></div>
+    <div id="pEnt" class="vista">
+      <div class="filtros" id="fEnt"></div>
+      <div id="listaEnt"></div>
+    </div>
+    <div id="pPed" class="vista">
+      <div class="filtros" id="fPed"></div>
+      <div id="listaPed"></div>
+    </div>
+  </section>
 </main>
+
+<script src="/common.js"></script>
 <script>
-const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const $ = id => document.getElementById(id);
-let token = sessionStorage.adminToken || "";
-const H = () => ({ "x-admin-token": token });
+(function () {
+  var $ = E.$, esc = E.esc;
+  var token = "";
+  try { token = sessionStorage.getItem("adminToken") || ""; } catch (e) {}
+  var resumo = null, filtroEnt = "", filtroPed = "", assin = {}, abaAtual = "pResumo", ocupado = false;
 
-async function foto(path, img) {
-  try {
-    const r = await fetch("/" + path, { headers: H() });
-    if (r.ok) img.src = URL.createObjectURL(await r.blob());
-  } catch {}
-}
+  function guardar(t) { token = t; try { if (t) sessionStorage.setItem("adminToken", t); else sessionStorage.removeItem("adminToken"); } catch (e) {} }
 
-function sair() {
-  token = ""; sessionStorage.removeItem("adminToken");
-  $("painel").style.display = "none"; $("entrar").style.display = "block";
-}
+  function adm(path, metodo, corpo) {
+    return E.api("/api/admin" + path, { method: metodo || "GET", body: corpo, headers: { "x-admin-token": token } }).then(function (r) {
+      if (r.status === 401 || r.status === 403) { sair("Palavra-passe incorreta ou sessão terminada."); }
+      return r;
+    });
+  }
 
-async function carregar() {
-  const r = await fetch("/api/admin/couriers", { headers: H() });
-  if (r.status === 403) { sair(); $("erro").textContent = "Palavra-passe errada."; return; }
-  const lista = await r.json();
-  $("erro").textContent = "";
-  $("entrar").style.display = "none"; $("painel").style.display = "block";
-  $("lista").innerHTML = lista.length ? lista.map(c => `
-    <div class="pedido">
-      <div class="rota">${esc(c.nome)}</div>
-      <div class="preco">${esc(c.telefone)}</div>
-      <div class="fotos">
-        <img alt="Documento" data-src="${esc(c.docPath)}">
-        <img alt="Selfie" data-src="${esc(c.selfiePath)}">
-      </div>
-      <div class="par">
-        <button data-ok="${esc(c.id)}">Aprovar</button>
-        <button class="rej" data-no="${esc(c.id)}">Rejeitar</button>
-      </div>
-    </div>`).join("") : `<p class="vazio">Ninguém à espera de aprovação.</p>`;
-  document.querySelectorAll("#lista img").forEach(i => foto(i.dataset.src, i));
-}
+  function sair(msg) {
+    guardar("");
+    resumo = null; assin = {};
+    $("vPainel").hidden = true; $("vLogin").hidden = false; $("bSair").hidden = true;
+    $("erroLogin").textContent = msg || "";
+  }
 
-$("btnEntrar").onclick = () => {
-  token = $("tok").value.trim();
-  if (!token) { $("erro").textContent = "Escreve a palavra-passe."; return; }
-  sessionStorage.adminToken = token;
-  carregar();
-};
-$("atualizar").onclick = carregar;
-$("sair").onclick = sair;
+  // ---------- entrada ----------
+  function entrar() {
+    var t = $("senha").value;
+    if (!t) { $("erroLogin").textContent = "Escreve a palavra-passe."; return; }
+    guardar(t);
+    $("erroLogin").textContent = "A verificar...";
+    adm("/resumo").then(function (r) {
+      if (r.status === 429) { guardar(""); $("erroLogin").textContent = "Demasiadas tentativas. Espera 10 minutos e tenta outra vez."; return; }
+      if (r.status === 503 || (r.data && r.data.erro && /ADMIN_TOKEN/.test(r.data.erro))) { guardar(""); $("erroLogin").textContent = r.data.erro; return; }
+      if (!r.ok) { if (r.status !== 401 && r.status !== 403) { guardar(""); $("erroLogin").textContent = r.data.erro || "Não foi possível entrar."; } return; }
+      $("senha").value = "";
+      abrirPainel(r.data);
+    });
+  }
+  $("bEntrar").addEventListener("click", entrar);
+  $("senha").addEventListener("keydown", function (e) { if (e.key === "Enter") entrar(); });
+  $("bSair").addEventListener("click", function () { sair(""); });
 
-$("lista").addEventListener("click", async e => {
-  const ok = e.target.dataset.ok, no = e.target.dataset.no;
-  const id = ok || no;
-  if (!id) return;
-  if (no && !confirm("Rejeitar este entregador?")) return;
-  await fetch(`/api/admin/couriers/${id}/${ok ? "approve" : "reject"}`, { method: "POST", headers: H() });
-  carregar();
-});
+  function abrirPainel(r) {
+    $("vLogin").hidden = true; $("vPainel").hidden = false; $("bSair").hidden = false; $("erroLogin").textContent = "";
+    resumo = r; assin = {};
+    pintarTudo();
+  }
 
-if (token) carregar();
+  // ---------- abas ----------
+  function aba(id) {
+    abaAtual = id;
+    var bs = document.querySelectorAll("#abas button"), vs = document.querySelectorAll("#vPainel .vista");
+    for (var i = 0; i < bs.length; i++) bs[i].className = bs[i].getAttribute("data-aba") === id ? "ativo" : "";
+    for (var j = 0; j < vs.length; j++) vs[j].className = "vista" + (vs[j].id === id ? " ativa" : "");
+    atualizarAba();
+  }
+  $("abas").addEventListener("click", function (e) {
+    var b = e.target.closest("button");
+    if (b) aba(b.getAttribute("data-aba"));
+  });
+
+  function pintarTudo() { pintarResumo(); atualizarAba(); }
+  function atualizarAba() {
+    if (abaAtual === "pResumo") carregarLog();
+    if (abaAtual === "pEnt") carregarEnt();
+    if (abaAtual === "pPed") carregarPed();
+  }
+
+  // ---------- resumo ----------
+  function pintarResumo() {
+    var r = resumo, p = r.pedidos, en = r.entregadores, f = r.financeiro;
+    var ass = JSON.stringify(r);
+    var pend = en.pendente;
+    $("abaEnt").textContent = "Entregadores" + (pend ? " (" + pend + ")" : "");
+    if (assin.resumo === ass) return;
+    assin.resumo = ass;
+    var max = 1, i;
+    for (i = 0; i < r.porDia.length; i++) if (r.porDia[i].pedidos > max) max = r.porDia[i].pedidos;
+    var barras = "";
+    for (i = 0; i < r.porDia.length; i++) {
+      var d = r.porDia[i], h = Math.round((d.pedidos / max) * 100), hi = d.pedidos ? Math.round((d.entregues / d.pedidos) * 100) : 0;
+      barras += '<div class="col"><span class="n">' + d.pedidos + '</span><div class="b" style="height:' + h + '%"><i style="height:' + hi + '%"></i></div><small>' + esc(d.dia.slice(8, 10) + "/" + d.dia.slice(5, 7)) + "</small></div>";
+    }
+    var h2 = "";
+    if (pend) h2 += '<div class="caixa aviso" style="margin-top:0;margin-bottom:12px"><b>' + pend + (pend === 1 ? " entregador espera" : " entregadores esperam") + " verificação.</b> <a href=\"#\" id=\"irEnt\">Rever agora</a></div>";
+    h2 += '<div class="grelha">' +
+      '<div class="stat dest"><small>Comissão (' + f.comissaoPercent + '%)</small><b>' + E.kz(f.comissao) + "</b></div>" +
+      '<div class="stat escuro"><small>Valor movimentado</small><b>' + E.kz(f.bruto) + "</b></div>" +
+      '<div class="stat"><small>Pedidos</small><b>' + p.total + "</b></div>" +
+      '<div class="stat"><small>Em curso</small><b>' + p.emCurso + "</b></div>" +
+      '<div class="stat"><small>Entregues</small><b>' + p.entregue + "</b></div>" +
+      '<div class="stat"><small>Cancelados</small><b>' + p.cancelado + "</b></div>" +
+      '<div class="stat"><small>Entregadores aprovados</small><b>' + en.aprovado + "</b></div>" +
+      '<div class="stat"><small>Avaliação média</small><b>' + (r.avaliacaoMedia === null ? "-" : String(r.avaliacaoMedia).replace(".", ",") + " ★") + "</b></div>" +
+      "</div>";
+    h2 += '<div class="card" style="margin-top:14px"><h2>Pedidos nos últimos 7 dias</h2><div class="barras">' + barras + '</div><p class="dica">Barra clara: pedidos. Barra laranja: entregues.</p></div>';
+    h2 += '<div class="card"><h2>Pagamentos</h2><div class="linha-res"><span>Pagos online (teste)</span><span>' + f.pagosOnline + '</span></div><div class="linha-res"><span>Em dinheiro</span><span>' + f.emDinheiro + '</span></div></div>';
+    h2 += '<div class="card"><h2>Últimas ações</h2><div id="log"><p class="vazio-txt">A carregar...</p></div></div>';
+    $("pResumo").innerHTML = h2;
+    delete assin.log;
+  }
+  $("pResumo").addEventListener("click", function (e) {
+    if (e.target.id === "irEnt") { e.preventDefault(); filtroEnt = "pendente"; aba("pEnt"); }
+  });
+
+  var ACOES = { approve: "Aprovou", reject: "Recusou", suspend: "Suspendeu", reactivate: "Reativou", review: "Reabriu" };
+  function carregarLog() {
+    adm("/registo").then(function (r) {
+      if (!r.ok || !$("log")) return;
+      var l = r.data.registo || [];
+      var ass = JSON.stringify(l);
+      if (assin.log === ass) return;
+      assin.log = ass;
+      $("log").innerHTML = l.length ? '<ul class="lista-log">' + l.slice(0, 15).map(function (x) {
+        return "<li><b>" + esc(ACOES[x.acao] || x.acao) + "</b> " + esc(x.entregador) + (x.motivo ? " <small>(" + esc(x.motivo) + ")</small>" : "") + "<br><small>" + E.dataHora(x.em) + "</small></li>";
+      }).join("") + "</ul>" : '<p class="vazio-txt">Ainda sem ações.</p>';
+    });
+  }
+
+  // ---------- entregadores ----------
+  var KYC = ["", "pendente", "aprovado", "rejeitado", "suspenso"];
+  var KYC_ROT = { "": "Todos", pendente: "Pendentes", aprovado: "Aprovados", rejeitado: "Recusados", suspenso: "Suspensos" };
+  var KYC_UM = { pendente: "Em análise", aprovado: "Verificado", rejeitado: "Recusado", suspenso: "Suspenso" };
+
+  function chips(el, lista, rot, ativo, contagens) {
+    el.innerHTML = lista.map(function (k) {
+      var n = contagens && contagens[k] !== undefined ? " (" + contagens[k] + ")" : "";
+      return '<button type="button" data-f="' + k + '" class="' + (k === ativo ? "ativo" : "") + '">' + rot[k] + n + "</button>";
+    }).join("");
+  }
+
+  var ents = [];
+  function carregarEnt() {
+    if (resumo) { var c = { "": resumo.entregadores.total, pendente: resumo.entregadores.pendente, aprovado: resumo.entregadores.aprovado, rejeitado: resumo.entregadores.rejeitado, suspenso: resumo.entregadores.suspenso }; chips($("fEnt"), KYC, KYC_ROT, filtroEnt, c); }
+    adm("/entregadores" + (filtroEnt ? "?kyc=" + filtroEnt : "")).then(function (r) {
+      if (!r.ok) return;
+      var ass = filtroEnt + JSON.stringify(r.data.entregadores);
+      if (assin.ent === ass) return;
+      assin.ent = ass;
+      ents = r.data.entregadores;
+      $("listaEnt").innerHTML = ents.length ? ents.map(cartaoEnt).join("") : '<div class="card"><p class="vazio-txt">Nenhum entregador nesta lista.</p></div>';
+    });
+  }
+  $("fEnt").addEventListener("click", function (e) {
+    var b = e.target.closest("button");
+    if (b) { filtroEnt = b.getAttribute("data-f"); assin.ent = ""; carregarEnt(); }
+  });
+
+  function cartaoEnt(c) {
+    var s = c.stats;
+    var h = '<article class="card" data-id="' + esc(c.id) + '"><div class="linha-contacto" style="margin-top:0"><div class="avatar">' + esc(c.nome.charAt(0).toUpperCase()) + '</div><div class="quem" style="margin-left:12px"><b>' + esc(c.nome) + "</b><small>" + esc(c.telefone) + " · registo " + E.dataHora(c.criadoEm) + "</small></div>";
+    h += '<span class="estado k-' + c.kyc + '">' + KYC_UM[c.kyc] + "</span></div>";
+    if (c.kyc === "aprovado" || s.entregas) {
+      h += '<div class="resumo"><div class="item"><b>' + s.entregas + "</b><small>Entregas</small></div><div class=\"item\"><b>" + E.kz(s.ganhos) + "</b><small>Ganhos</small></div><div class=\"item\"><b>" + (s.media === null ? "-" : String(s.media).replace(".", ",") + " ★") + "</b><small>" + (s.avaliacoes ? s.avaliacoes + " aval." : "Sem aval.") + "</small></div></div>";
+    }
+    if (c.motivo && (c.kyc === "rejeitado" || c.kyc === "suspenso")) h += '<div class="caixa erro-caixa"><b>Motivo:</b> ' + esc(c.motivo) + "</div>";
+    h += '<button type="button" class="btn ' + (c.kyc === "pendente" ? "preto" : "sec") + '" data-acao="rever">' + (c.kyc === "pendente" ? "Rever documentos e decidir" : "Ver ficha") + "</button></article>";
+    return h;
+  }
+
+  $("listaEnt").addEventListener("click", function (e) {
+    var b = e.target.closest("button[data-acao]");
+    if (!b) return;
+    var id = b.closest("article").getAttribute("data-id");
+    for (var i = 0; i < ents.length; i++) if (ents[i].id === id) { ficha(ents[i]); return; }
+  });
+
+  function foto(nome) {
+    return fetch("/api/admin/ficheiros/" + encodeURIComponent(nome), { headers: { "x-admin-token": token } }).then(function (r) {
+      if (!r.ok) throw new Error("x");
+      return r.blob();
+    }).then(function (b) { return URL.createObjectURL(b); });
+  }
+
+  var MOTIVOS_REJ = ["Documento ilegível", "Selfie não corresponde ao documento", "Nome não corresponde ao documento", "Documento inválido ou falso", "Outro"];
+  var MOTIVOS_SUS = ["Reclamações de clientes", "Comportamento inadequado", "Entrega não concluída", "Suspeita de fraude", "Outro"];
+
+  function selectMotivo(lista) {
+    return '<label>Motivo</label><select class="mot">' + lista.map(function (m) { return "<option>" + esc(m) + "</option>"; }).join("") + '</select><input class="mot-outro" maxlength="120" placeholder="Escreve o motivo" hidden style="margin-top:8px">';
+  }
+
+  function ficha(c) {
+    var urls = [];
+    var corpo = document.createElement("div");
+    var h = '<div class="linha-contacto" style="margin-top:0"><div class="quem"><b>' + esc(c.nome) + "</b><small>" + esc(c.telefone) + "</small></div><span class=\"estado k-" + c.kyc + '">' + KYC_UM[c.kyc] + "</span></div>";
+    h += '<div class="fotos"><figure><img alt="Documento" data-f="' + esc(c.doc) + '"><figcaption>Documento (toca para ampliar)</figcaption></figure><figure><img alt="Selfie" data-f="' + esc(c.selfie) + '"><figcaption>Selfie (toca para ampliar)</figcaption></figure></div>';
+    if (c.kyc === "pendente") {
+      h += '<label style="margin-top:4px">Lista de verificação</label>' +
+        '<label class="check"><input type="checkbox" class="vf"> O documento está legível e é válido</label>' +
+        '<label class="check"><input type="checkbox" class="vf"> A selfie corresponde à pessoa do documento</label>' +
+        '<label class="check"><input type="checkbox" class="vf"> O nome corresponde ao que foi escrito no registo</label>' +
+        '<p class="erro"></p><button type="button" class="btn" data-d="approve" disabled>Aprovar entregador</button>' +
+        '<button type="button" class="btn perigo" data-d="rej">Recusar</button><div class="bloco-rej" hidden>' + selectMotivo(MOTIVOS_REJ) + '<button type="button" class="btn perigo" data-d="reject">Confirmar recusa</button></div>';
+    } else if (c.kyc === "aprovado") {
+      h += '<p class="erro"></p><button type="button" class="btn perigo" data-d="sus">Suspender conta</button><div class="bloco-sus" hidden>' + selectMotivo(MOTIVOS_SUS) + '<button type="button" class="btn perigo" data-d="suspend">Confirmar suspensão</button></div>';
+    } else if (c.kyc === "suspenso") {
+      h += '<div class="caixa erro-caixa"><b>Motivo:</b> ' + esc(c.motivo || "-") + '</div><p class="erro"></p><button type="button" class="btn" data-d="reactivate">Reativar conta</button>';
+    } else {
+      h += '<div class="caixa erro-caixa"><b>Motivo:</b> ' + esc(c.motivo || "-") + '</div><p class="erro"></p><button type="button" class="btn sec" data-d="review">Reavaliar (voltar a pendente)</button>';
+    }
+    corpo.innerHTML = h;
+    var sh = E.sheet({ titulo: "Verificação", alta: true, corpo: corpo, aoFechar: function () { urls.forEach(function (u) { URL.revokeObjectURL(u); }); } });
+    corpo.parentNode.style.overflowY = "auto";
+
+    var imgs = corpo.querySelectorAll("img[data-f]");
+    Array.prototype.forEach.call(imgs, function (im) {
+      foto(im.getAttribute("data-f")).then(function (u) {
+        urls.push(u); im.src = u;
+        im.addEventListener("click", function () {
+          var g = document.createElement("div");
+          g.innerHTML = '<img class="img-grande" alt="">';
+          g.querySelector("img").src = u;
+          E.sheet({ titulo: im.alt, corpo: g });
+        });
+      }, function () { im.alt = "Não foi possível carregar"; });
+    });
+
+    var vfs = corpo.querySelectorAll(".vf"), aprovar = corpo.querySelector('[data-d="approve"]');
+    function checar() {
+      if (!aprovar) return;
+      var todos = true;
+      for (var i = 0; i < vfs.length; i++) if (!vfs[i].checked) todos = false;
+      if (todos) aprovar.removeAttribute("disabled"); else aprovar.setAttribute("disabled", "disabled");
+    }
+    Array.prototype.forEach.call(vfs, function (v) { v.addEventListener("change", checar); });
+
+    var sel = corpo.querySelector(".mot"), outro = corpo.querySelector(".mot-outro");
+    if (sel) sel.addEventListener("change", function () { outro.hidden = sel.value !== "Outro"; });
+
+    corpo.addEventListener("click", function (e) {
+      var b = e.target.closest("button[data-d]");
+      if (!b) return;
+      var d = b.getAttribute("data-d"), er = corpo.querySelector(".erro");
+      if (d === "rej") { corpo.querySelector(".bloco-rej").hidden = false; b.hidden = true; return; }
+      if (d === "sus") { corpo.querySelector(".bloco-sus").hidden = false; b.hidden = true; return; }
+      var motivo = "";
+      if (d === "reject" || d === "suspend") {
+        motivo = sel.value === "Outro" ? outro.value.trim() : sel.value;
+        if (!motivo) { er.textContent = "Escreve o motivo."; return; }
+      }
+      if (d === "suspend" && !confirm("Suspender " + c.nome + "? Deixa de poder aceitar entregas.")) return;
+      b.setAttribute("disabled", "disabled");
+      adm("/entregadores/" + c.id + "/" + d, "POST", { motivo: motivo }).then(function (r) {
+        b.removeAttribute("disabled");
+        if (!r.ok) { er.textContent = (r.data && r.data.erro) || "Não foi possível guardar."; return; }
+        E.toast("Guardado.", "ok");
+        sh.fechar();
+        refrescar();
+      });
+    });
+  }
+
+  // ---------- pedidos ----------
+  var ST = ["", "aberto", "aceito", "recolhida", "entregue", "cancelado"];
+  var ST_ROT = { "": "Todos", aberto: "Abertos", aceito: "Aceites", recolhida: "Recolhidos", entregue: "Entregues", cancelado: "Cancelados" };
+  function carregarPed() {
+    var cont = null;
+    if (resumo) { var p = resumo.pedidos; cont = { "": p.total, aberto: p.aberto, aceito: p.aceito, recolhida: p.recolhida, entregue: p.entregue, cancelado: p.cancelado }; }
+    chips($("fPed"), ST, ST_ROT, filtroPed, cont);
+    adm("/pedidos" + (filtroPed ? "?status=" + filtroPed : "")).then(function (r) {
+      if (!r.ok) return;
+      var ass = filtroPed + JSON.stringify(r.data.pedidos);
+      if (assin.ped === ass) return;
+      assin.ped = ass;
+      $("listaPed").innerHTML = r.data.pedidos.length ? r.data.pedidos.map(cartaoPed).join("") : '<div class="card"><p class="vazio-txt">Nenhum pedido nesta lista.</p></div>';
+    });
+  }
+  $("fPed").addEventListener("click", function (e) {
+    var b = e.target.closest("button");
+    if (b) { filtroPed = b.getAttribute("data-f"); assin.ped = ""; carregarPed(); }
+  });
+
+  function cartaoPed(p) {
+    var pg = p.pago ? '<span class="estado pago">Pago (teste)</span>' : p.metodo === "dinheiro" ? '<span class="estado neutro">Dinheiro</span>' : p.status === "cancelado" ? "" : '<span class="estado e-aberto">Por pagar</span>';
+    var h = '<article class="card pedido"><div class="linha-topo"><b>' + esc(p.descricao) + "</b>" + E.chipEstado(p.status) + "</div>";
+    h += "<small>" + esc(E.idCurto(p.id)) + " · " + E.dataHora(p.criadoEm) + "</small>";
+    h += '<div class="trajeto"><div class="lin"><span class="pin pin-a mini">A</span><div><small>Recolha</small><b>' + esc(p.origem) + '</b></div></div><div class="lin"><span class="pin pin-b mini">B</span><div><small>Entrega</small><b>' + esc(p.destino) + "</b></div></div></div>";
+    h += '<div class="meta"><span class="grande">' + E.kz(p.preco) + "</span><span>comissão " + E.kz(p.comissao) + "</span><span>" + E.km(p.distanciaKm) + "</span></div>";
+    h += "<div>" + pg + "</div>";
+    h += '<div class="meta"><span>Cliente: ' + esc(p.cliente) + "</span></div>";
+    if (p.entregador) h += '<div class="meta" style="margin-top:0"><span>Entregador: ' + esc(p.entregador) + "</span></div>";
+    if (p.avaliacao) h += '<div class="caixa ok">' + E.estrelas(p.avaliacao.estrelas) + (p.avaliacao.comentario ? "<br>" + esc(p.avaliacao.comentario) : "") + "</div>";
+    return h + "</article>";
+  }
+
+  // ---------- atualização ----------
+  function refrescar() {
+    return adm("/resumo").then(function (r) {
+      if (r.ok) { resumo = r.data; pintarResumo(); atualizarAba(); }
+    });
+  }
+  setInterval(function () {
+    if (!token || !resumo || document.hidden || document.body.classList.contains("sheet-aberto")) return;
+    refrescar();
+  }, 12000);
+
+  if (token) {
+    adm("/resumo").then(function (r) { if (r.ok) abrirPainel(r.data); else if (r.status === 429) sair("Demasiadas tentativas. Espera alguns minutos."); });
+  }
+})();
 </script>
 </body>
 </html>
