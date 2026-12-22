@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#fff7f1">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<title>Entregas - Entregador</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+</head>
+<body>
+<header class="topo">
+  <a class="marca" href="/" style="text-decoration:none">
+    <svg viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="130" fill="#16181d"/><path d="M256 92c-66 0-118 50-118 112 0 84 118 216 118 216s118-132 118-216c0-62-52-112-118-112z" fill="#ff6a13"/><rect x="204" y="160" width="104" height="90" rx="12" fill="#fff"/><path d="M204 190h104" stroke="#16181d" stroke-width="10"/></svg>
+    Entregador
+  </a>
+  <a class="link-topo" href="/">Início</a>
+</header>
+
+<main class="conteudo" style="padding-bottom:40px">
+  <h1 class="titulo-pag">As minhas entregas</h1>
+  <div id="cartaoKyc"><div class="esqueleto"></div></div>
+  <div id="gps" class="caixa info" hidden style="margin:0 0 14px"></div>
+  <div id="area" hidden>
+    <div class="abas" id="abas">
+      <button type="button" class="ativo" data-aba="pDisp">Disponíveis</button>
+      <button type="button" data-aba="pCurso">Em curso</button>
+      <button type="button" data-aba="pHist">Histórico</button>
+    </div>
+    <div id="pDisp" class="vista ativa"></div>
+    <div id="pCurso" class="vista"></div>
+    <div id="pHist" class="vista"></div>
+  </div>
+</main>
+
+<script src="/common.js"></script>
+<script src="/mapa.js"></script>
+<script>
+(function () {
+  var $ = E.$, esc = E.esc;
+  var courierId = E.ls.raw("courierId");
+  var dados = null, assinaturas = {}, sock = null;
+  var gps = { watchId: null, ultimoEnvio: 0, wake: null };
+
+  // ---------- abas ----------
+  function aba(id) {
+    var bs = document.querySelectorAll("#abas button"), vs = document.querySelectorAll("#area .vista");
+    for (var i = 0; i < bs.length; i++) bs[i].className = bs[i].getAttribute("data-aba") === id ? "ativo" : "";
+    for (var j = 0; j < vs.length; j++) vs[j].className = "vista" + (vs[j].id === id ? " ativa" : "");
+  }
+  $("abas").addEventListener("click", function (e) {
+    var b = e.target.closest("button");
+    if (b) aba(b.getAttribute("data-aba"));
+  });
+
+  // ---------- registo ----------
+  function reduzir(file) {
+    return new Promise(function (res) {
+      var img = new Image();
+      img.onload = function () {
+        var s = Math.min(1, 1280 / Math.max(img.width, img.height));
+        var c = document.createElement("canvas");
+        c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(img.src);
+        c.toBlob(function (b) { res(b ? new File([b], "foto.jpg", { type: "image/jpeg" }) : file); }, "image/jpeg", 0.8);
+      };
+      img.onerror = function () { res(file); };
+      img.src = URL.createObjectURL(file);
+    });
+  }
+
+  function formularioRegisto() {
+    $("cartaoKyc").innerHTML =
+      '<div class="card"><h2>Criar conta de entregador</h2>' +
+      '<p class="suave" style="margin:6px 0 0;font-size:14px">Envia os teus dados para verificação. Podes ver os pedidos, mas só aceitas depois de aprovado.</p>' +
+      '<form id="kycForm" novalidate>' +
+      '<label>Nome completo</label><input name="nome" maxlength="60" autocomplete="name">' +
+      '<label>Telemóvel</label><input name="telefone" type="tel" inputmode="numeric" maxlength="9" placeholder="9XXXXXXXX" autocomplete="tel">' +
+      '<label>Fotografia do bilhete de identidade</label><input name="documento" type="file" accept="image/*">' +
+      '<label>Selfie</label><input name="selfie" type="file" accept="image/*" capture="user">' +
+      '<p class="dica">Os documentos só são vistos pela equipa de verificação. Durante os testes, usa fotografias de teste.</p>' +
+      '<p class="erro" id="kycMsg"></p><button class="btn">Enviar para verificação</button></form></div>';
+  }
+
+  document.addEventListener("submit", function (e) {
+    if (e.target.id !== "kycForm") return;
+    e.preventDefault();
+    var f = e.target, msg = $("kycMsg"), btn = f.querySelector("button");
+    var nome = f.nome.value.trim(), tel = f.telefone.value.trim();
+    var doc = f.documento.files[0], selfie = f.selfie.files[0];
+    if (nome.length < 3) { msg.textContent = "Escreve o nome completo."; return; }
+    if (!/^9\d{8}$/.test(tel)) { msg.textContent = "O telemóvel deve ter 9 dígitos e começar por 9."; return; }
+    if (!doc || !selfie) { msg.textContent = "Escolhe a fotografia do documento e a selfie."; return; }
+    msg.textContent = "A enviar..."; btn.setAttribute("disabled", "disabled");
+    Promise.all([reduzir(doc), reduzir(selfie)]).then(function (fs) {
+      var fd = new FormData();
+      fd.append("nome", nome); fd.append("telefone", tel); fd.append("documento", fs[0]); fd.append("selfie", fs[1]);
+      return E.api("/api/couriers", { method: "POST", body: fd });
+    }).then(function (r) {
+      if (!r.ok) { msg.textContent = r.data.erro || "Não foi possível enviar."; btn.removeAttribute("disabled"); return; }
+      courierId = r.data.id; E.ls.setRaw("courierId", courierId);
+      assinaturas = {};
+      E.toast("Registo enviado. Aguarda a aprovação.", "ok");
+      carregar();
+    });
+  });
+
+  // ---------- perfil ----------
+  var KYC_TXT = {
+    pendente: "A tua verificação está em análise. Podes ver os pedidos, mas só aceitas depois de aprovado.",
+    aprovado: "Conta verificada. Já podes aceitar entregas.",
+    rejeitado: "A verificação foi recusada.",
+    suspenso: "A tua conta está suspensa."
+  };
+  var KYC_ROT = { pendente: "Em análise", aprovado: "Verificado", rejeitado: "Recusado", suspenso: "Suspenso" };
+
+  function perfil(me) {
+    var s = me.stats;
+    var h = '<div class="card"><div style="display:flex;align-items:center;margin-bottom:12px">' +
+      '<div style="width:46px;height:46px;border-radius:50%;background:var(--preto);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:20px;flex:none">' + esc(me.nome.charAt(0).toUpperCase()) + "</div>" +
+      '<div style="margin-left:12px;min-width:0;flex:1"><b style="display:block;word-break:break-word">' + esc(me.nome) + '</b><span class="estado k-' + me.kyc + '">' + KYC_ROT[me.kyc] + "</span></div></div>";
+    if (me.kyc === "aprovado") {
+      h += '<div class="resumo" style="margin-top:0"><div class="item"><b>' + s.entregas + "</b><small>Entregas</small></div>" +
+        '<div class="item"><b>' + E.kz(s.ganhos) + "</b><small>Ganhos</small></div>" +
+        '<div class="item"><b>' + (s.media === null ? "-" : String(s.media).replace(".", ",")) + " ★</b><small>" + (s.avaliacoes ? s.avaliacoes + " avaliações" : "Sem avaliações") + "</small></div></div>";
+    } else {
+      h += '<div class="caixa ' + (me.kyc === "pendente" ? "aviso" : "erro-caixa") + '" style="margin-top:0">' + KYC_TXT[me.kyc] + (me.motivo ? "<br><b>Motivo:</b> " + esc(me.motivo) : "") + "</div>";
+    }
+    return h + "</div>";
+  }
+
+  // ---------- cartões de pedidos ----------
+  function pagamento(o) {
+    if (o.pago) return '<span class="estado pago">Pago (teste)</span>';
+    if (o.metodo === "dinheiro") return '<span class="estado neutro">Cobrar em dinheiro</span>';
+    return '<span class="estado e-aberto">Pagamento pendente</span>';
+  }
+  function trajetoOuAviso(o) {
+    return o.origem.lat === null ? '<div class="caixa aviso">As moradas ficam visíveis depois da verificação.</div>' : E.trajeto(o.origem, o.destino);
+  }
+
+  function cartaoDisp(o, verificado) {
+    var h = '<article class="card pedido" data-id="' + o.id + '"><div class="linha-topo"><b>' + esc(o.descricao) + '</b><span class="meta" style="margin:0"><span class="grande">+' + E.kz(o.ganho) + "</span></span></div>";
+    h += trajetoOuAviso(o);
+    h += '<div class="meta"><span>' + E.km(o.distanciaKm) + "</span><span>~" + E.min(o.duracaoMin) + "</span><span>" + E.hora(o.criadoEm) + "</span></div>" + pagamento(o);
+    if (verificado) h += '<div class="linha-btn"><button type="button" class="btn sec" data-acao="rota">Ver rota</button><button type="button" class="btn" data-acao="aceitar">Aceitar</button></div>';
+    else h += '<div class="caixa aviso">Precisas de verificação aprovada para aceitar entregas.</div>';
+    return h + "</article>";
+  }
+
+  function cartaoCurso(o) {
+    var recolhida = o.status === "recolhida";
+    var h = '<article class="card pedido" data-id="' + o.id + '"><div class="linha-topo"><b>' + esc(o.descricao) + "</b>" + E.chipEstado(o.status) + "</div>";
+    h += E.passos(o.status) + E.trajeto(o.origem, o.destino);
+    h += '<div class="meta"><span class="grande">+' + E.kz(o.ganho) + "</span><span>" + E.km(o.distanciaKm) + "</span></div>" + pagamento(o);
+    if (!o.pago && o.metodo === "dinheiro") h += '<div class="caixa aviso">Cobra <b>' + E.kz(o.preco) + "</b> em dinheiro ao cliente quando entregares.</div>";
+    if (o.cliente) h += '<div class="linha-contacto"><div class="quem"><small>Cliente</small><b>' + esc(o.cliente.nome) + "</b></div>" + E.contactoBtns(o.cliente.telefone) + "</div>";
+    h += '<div class="caixa info" style="margin-top:12px">' + (recolhida ? "Segue para o ponto B e entrega a encomenda." : "Segue para o ponto A e recolhe a encomenda.") + "</div>";
+    h += '<button type="button" class="btn preto" data-acao="mapa">Abrir mapa e rota</button>';
+    if (!recolhida) h += '<button type="button" class="btn" data-acao="recolher">Recolhi a encomenda</button>';
+    else h += '<label>Código de confirmação do cliente</label><input class="pin-in" inputmode="numeric" maxlength="4" placeholder="4 dígitos" autocomplete="off"><p class="erro"></p><button type="button" class="btn" data-acao="entregar">Confirmar entrega</button>';
+    return h + "</article>";
+  }
+
+  function cartaoHist(o) {
+    var h = '<article class="card pedido"><div class="linha-topo"><b>' + esc(o.descricao) + '</b><span class="meta" style="margin:0"><span class="grande">+' + E.kz(o.ganho) + "</span></span></div>";
+    h += '<div class="meta"><span>' + E.km(o.distanciaKm) + "</span><span>" + (o.entregueEm ? E.dataHora(o.entregueEm) : "") + "</span></div>";
+    if (o.avaliacao) h += '<div class="caixa ok" style="margin-top:6px">' + E.estrelas(o.avaliacao.estrelas) + (o.avaliacao.comentario ? "<br>" + esc(o.avaliacao.comentario) : "") + "</div>";
+    else h += '<small class="suave">O cliente ainda não avaliou.</small>';
+    return h + "</article>";
+  }
+
+  function painel(id, lista, fn, vazio) {
+    var ass = JSON.stringify(lista);
+    if (assinaturas[id] === ass) return;
+    assinaturas[id] = ass;
+    $(id).innerHTML = lista.length ? lista.map(fn).join("") : '<div class="card"><p class="vazio-txt">' + vazio + "</p></div>";
+  }
+
+  function desenhar() {
+    var me = dados.entregador;
+    var ass = JSON.stringify(me);
+    if (assinaturas.perfil !== ass) { assinaturas.perfil = ass; $("cartaoKyc").innerHTML = perfil(me); }
+    $("area").hidden = false;
+    var verificado = me.kyc === "aprovado";
+    painel("pDisp", dados.abertos, function (o) { return cartaoDisp(o, verificado); }, "Sem pedidos por agora. A lista atualiza sozinha.");
+    painel("pCurso", dados.minhas, cartaoCurso, "Não tens entregas em curso.");
+    painel("pHist", dados.historico, cartaoHist, "Ainda não fizeste entregas.");
+    var bs = document.querySelectorAll("#abas button");
+    bs[0].textContent = "Disponíveis" + (dados.abertos.length ? " (" + dados.abertos.length + ")" : "");
+    bs[1].textContent = "Em curso" + (dados.minhas.length ? " (" + dados.minhas.length + ")" : "");
+    gerirGps(dados.minhas.map(function (o) { return o.id; }));
+  }
+
+  var aCarregar = false;
+  function carregar() {
+    if (!courierId) { if (!assinaturas.form) { assinaturas.form = 1; formularioRegisto(); } $("area").hidden = true; return; }
+    if (aCarregar) return;
+    aCarregar = true;
+    E.api("/api/courier/orders", { headers: { "x-courier-id": courierId } }).then(function (r) {
+      aCarregar = false;
+      if (r.status === 404) { E.ls.del("courierId"); courierId = ""; assinaturas = {}; carregar(); return; }
+      if (!r.ok) return;
+      delete assinaturas.form;
+      dados = r.data;
+      desenhar();
+    });
+  }
+
+  // ---------- ações ----------
+  function pedidoDe(lista, id) {
+    for (var i = 0; i < lista.length; i++) if (lista[i].id === id) return lista[i];
+    return null;
+  }
+  function acao(id, nome, extra) {
+    var corpo = { courierId: courierId };
+    if (extra) for (var k in extra) corpo[k] = extra[k];
+    return E.api("/api/orders/" + id + "/" + nome, { method: "POST", body: corpo });
+  }
+
+  document.querySelector("main").addEventListener("click", function (e) {
+    var b = e.target.closest("button[data-acao]");
+    if (!b || !dados) return;
+    var art = b.closest("article"), id = art.getAttribute("data-id"), a = b.getAttribute("data-acao");
+    if (a === "rota") {
+      var o = pedidoDe(dados.abertos, id);
+      if (o) E.mapaPedido({ titulo: "Rota do pedido", papel: "previa", pedido: o });
+    }
+    if (a === "mapa") {
+      var m = pedidoDe(dados.minhas, id);
+      if (m) E.mapaPedido({ titulo: m.descricao, papel: "entregador", pedido: m,
+        posAtual: function () { return E.gps || null; },
+        buscar: function () { return dados ? pedidoDe(dados.minhas, m.id) || m : m; } });
+    }
+    if (a === "aceitar") {
+      b.setAttribute("disabled", "disabled");
+      acao(id, "accept").then(function (r) {
+        b.removeAttribute("disabled");
+        if (!r.ok) { E.toast(r.data.erro || "Não foi possível aceitar.", "erro"); } else { E.toast("Entrega aceite. Segue para a recolha.", "ok"); aba("pCurso"); }
+        carregar();
+      });
+    }
+    if (a === "recolher") {
+      b.setAttribute("disabled", "disabled");
+      acao(id, "pickup").then(function (r) {
+        b.removeAttribute("disabled");
+        E.toast(r.ok ? "Recolha registada. Segue para a entrega." : r.data.erro || "Erro.", r.ok ? "ok" : "erro");
+        carregar();
+      });
+    }
+    if (a === "entregar") {
+      var pin = art.querySelector(".pin-in").value.trim(), erro = art.querySelector(".erro");
+      if (!/^\d{4}$/.test(pin)) { erro.textContent = "Escreve o código de 4 dígitos do cliente."; return; }
+      erro.textContent = ""; b.setAttribute("disabled", "disabled");
+      acao(id, "deliver", { pin: pin }).then(function (r) {
+        b.removeAttribute("disabled");
+        if (!r.ok) { erro.textContent = r.data.erro || "Não foi possível entregar."; return; }
+        E.toast("Entrega concluída. Ganhaste " + E.kz(r.data.ganho) + ".", "ok");
+        carregar();
+      });
+    }
+  });
+
+  // ---------- GPS ----------
+  function mostrarGps(txt, tipo) { var el = $("gps"); el.hidden = false; el.className = "caixa " + tipo; el.textContent = txt; }
+
+  function pedirEcraLigado() {
+    try {
+      if (navigator.wakeLock && navigator.wakeLock.request) navigator.wakeLock.request("screen").then(function (w) { gps.wake = w; }, function () {});
+    } catch (e) {}
+  }
+
+  function gerirGps(ativos) {
+    if (ativos.length && gps.watchId === null) {
+      if (!navigator.geolocation) { mostrarGps("Este navegador não tem GPS.", "erro-caixa"); return; }
+      if (!sock) sock = E.liveSocket(function () {});
+      mostrarGps("A ligar o GPS...", "info");
+      pedirEcraLigado();
+      gps.watchId = navigator.geolocation.watchPosition(function (p) {
+        E.gps = { lat: p.coords.latitude, lng: p.coords.longitude };
+        mostrarGps("GPS ativo (precisão ~" + Math.round(p.coords.accuracy) + " m). O cliente vê a tua posição. Mantém esta página aberta.", "ok");
+        var agora = Date.now();
+        if (agora - gps.ultimoEnvio < 3000) return;
+        gps.ultimoEnvio = agora;
+        (dados ? dados.minhas : []).forEach(function (o) { sock.send({ type: "pos", id: o.id, courierId: courierId, lat: E.gps.lat, lng: E.gps.lng }); });
+      }, function (err) {
+        mostrarGps(err.code === 1 ? "Localização bloqueada. Ativa o GPS e permite o acesso ao local." : "Sem sinal de GPS. Vai para um sítio aberto.", "erro-caixa");
+      }, { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
+    }
+    if (!ativos.length && gps.watchId !== null) {
+      navigator.geolocation.clearWatch(gps.watchId);
+      gps.watchId = null; E.gps = null;
+      if (gps.wake) { try { gps.wake.release(); } catch (e) {} gps.wake = null; }
+      $("gps").hidden = true;
+    }
+  }
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden) { carregar(); if (gps.watchId !== null) pedirEcraLigado(); }
+  });
+
+  carregar();
+  setInterval(function () { if (!document.hidden && courierId) carregar(); }, 4000);
+})();
+</script>
+</body>
+</html>
