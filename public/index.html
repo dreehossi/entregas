@@ -2,123 +2,76 @@
 <html lang="pt">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#0f766e">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#fff7f1">
 <link rel="manifest" href="/manifest.json">
-<title>Entregas - Cliente</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<title>Entregas Luanda</title>
 <link rel="stylesheet" href="/style.css">
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<style>
-#overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:flex-end;z-index:1000}
-#overlay.aberto{display:flex}
-.sheet{background:#fff;width:100%;border-radius:20px 20px 0 0;padding:12px 16px 20px;max-height:85vh}
-.puxador{width:44px;height:5px;background:#cbd5d1;border-radius:99px;margin:0 auto 12px}
-.sheet-topo{display:flex;justify-content:space-between;align-items:center}
-.sheet-topo h2{font-size:16px;margin:0}
-.fechar{width:auto;margin:0;padding:6px 12px;background:#fff;color:var(--cor);border:1px solid var(--cor)}
-#mapa{height:55vh;border-radius:12px;margin-top:10px}
-</style>
 </head>
 <body>
-<header><h1>Entregas Luanda</h1><a href="/courier.html">Sou entregador</a></header>
-<main>
-  <div class="card">
-    <h2>Pedir entrega</h2>
-    <label>Encomenda</label><input id="desc" placeholder="Ex: caixa pequena">
-    <label>Origem</label><input id="orig" placeholder="Ex: Talatona">
-    <label>Destino</label><input id="dest" placeholder="Ex: Viana">
-    <label>Preço (Kz)</label><input id="preco" type="number" inputmode="numeric" placeholder="3000">
-    <p id="erro" class="vazio" style="color:#b91c1c"></p>
-    <button onclick="criar()">Publicar pedido</button>
+<header class="topo">
+  <div class="marca">
+    <svg viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="130" fill="#ff6a13"/><path d="M256 92c-66 0-118 50-118 112 0 84 118 216 118 216s118-132 118-216c0-62-52-112-118-112z" fill="#16181d"/><rect x="204" y="160" width="104" height="90" rx="12" fill="#fff"/><path d="M204 190h104" stroke="#ff6a13" stroke-width="10"/></svg>
+    Entregas Luanda
   </div>
-  <div class="card"><h2>Os meus pedidos</h2><div id="lista"></div></div>
+</header>
+
+<main class="landing">
+  <section class="hero">
+    <h1>Encomendas em Luanda, <span>sem complicação.</span></h1>
+    <p>Pede uma entrega, escolhe o preço e acompanha o entregador no mapa.</p>
+    <div class="selos"><span>Rastreio ao vivo</span><span>Entregadores verificados</span><span>Tu defines o preço</span></div>
+    <svg class="arte" viewBox="0 0 200 200" aria-hidden="true">
+      <circle cx="110" cy="110" r="84" fill="#23262d"/>
+      <path d="M30 150 C70 150 70 100 110 100 S150 60 176 60" fill="none" stroke="#ff6a13" stroke-width="9" stroke-linecap="round"/>
+      <circle cx="30" cy="150" r="9" fill="#fff" stroke="#16181d" stroke-width="4"/>
+      <circle cx="176" cy="60" r="12" fill="#ff6a13" stroke="#fff" stroke-width="4"/>
+      <circle cx="176" cy="60" r="24" fill="#ff6a13" opacity=".25"/>
+      <rect x="84" y="78" width="46" height="40" rx="6" fill="#fff"/><path d="M84 93h46" stroke="#ff6a13" stroke-width="5"/>
+    </svg>
+  </section>
+
+  <section class="escolhas" aria-label="Escolhe como queres entrar">
+    <button type="button" class="escolha" id="bCliente">
+      <span class="ic"><svg viewBox="0 0 24 24"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg></span>
+      <span class="tx"><b id="tCliente">Quero enviar uma encomenda</b><small id="sCliente">Cria o teu perfil em 10 segundos</small></span>
+      <span class="seta">›</span>
+    </button>
+    <a class="escolha preto" id="bEntregador" href="/courier.html">
+      <span class="ic"><svg viewBox="0 0 24 24"><circle cx="6" cy="17" r="3"/><circle cx="18" cy="17" r="3"/><path d="M9 17h6l-3-8h-3M13 6h3l2 4"/></svg></span>
+      <span class="tx"><b id="tEntregador">Quero fazer entregas</b><small id="sEntregador">Regista-te e ganha por cada entrega</small></span>
+      <span class="seta">›</span>
+    </a>
+  </section>
+
+  <section class="como" aria-label="Como funciona">
+    <div><b>1</b><span>Pedes e defines o preço</span></div>
+    <div><b>2</b><span>Um entregador aceita</span></div>
+    <div><b>3</b><span>Vês tudo no mapa</span></div>
+  </section>
+
+  <p class="rodape"><a href="/admin.html">Administração</a></p>
 </main>
 
-<div id="overlay">
-  <div class="sheet">
-    <div class="puxador"></div>
-    <div class="sheet-topo"><h2>Entregador em tempo real</h2><button class="fechar" onclick="fecharMapa()">Fechar</button></div>
-    <p id="info" class="vazio"></p>
-    <div id="mapa"></div>
-  </div>
-</div>
-
+<script src="/common.js"></script>
 <script>
-const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const $ = id => document.getElementById(id);
-const meus = () => { try { return JSON.parse(localStorage.meus || "[]"); } catch { return []; } };
-let mapa = null, marker = null, ws = null;
-
-async function criar() {
-  const d = { descricao: $("desc").value.trim(), origem: $("orig").value.trim(),
-    destino: $("dest").value.trim(), preco: $("preco").value };
-  if (!d.descricao || !d.origem || !d.destino || !d.preco) { $("erro").textContent = "Preenche todos os campos."; return; }
-  $("erro").textContent = "";
-  const o = await (await fetch("/api/orders", { method: "POST", body: JSON.stringify(d) })).json();
-  localStorage.meus = JSON.stringify([...meus(), o.id]);
-  ["desc","orig","dest","preco"].forEach(i => $(i).value = "");
-  carregar();
-}
-
-async function carregar() {
-  const todos = await (await fetch("/api/orders")).json();
-  const ids = meus();
-  const os = todos.filter(o => ids.includes(o.id)).reverse();
-  $("lista").innerHTML = os.length ? os.map(o => `
-    <div class="pedido">
-      <div class="rota">${esc(o.descricao)}: ${esc(o.origem)} → ${esc(o.destino)}</div>
-      <div class="preco">${esc(o.preco)} Kz</div>
-      <span class="estado ${o.status}">${o.status}</span>
-      <button class="sec" data-mapa="${o.id}">Abrir mapa</button>
-    </div>`).join("") : `<p class="vazio">Ainda não fizeste nenhum pedido.</p>`;
-}
-
-$("lista").addEventListener("click", e => {
-  const id = e.target.dataset.mapa;
-  if (id) abrirMapa(id);
-});
-$("overlay").addEventListener("click", e => { if (e.target === $("overlay")) fecharMapa(); });
-
-function abrirMapa(id) {
-  $("overlay").classList.add("aberto");
-  if (!mapa) {
-    mapa = L.map("mapa").setView([-8.839, 13.289], 12);
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "© OpenStreetMap" }).addTo(mapa);
+(function () {
+  var $ = E.$;
+  var c = E.cliente.get();
+  if (c) {
+    $("tCliente").textContent = "Continuar como " + c.nome.split(" ")[0];
+    $("sCliente").textContent = "Abrir os meus pedidos";
   }
-  setTimeout(() => mapa.invalidateSize(), 250);
-  if (marker) { mapa.removeLayer(marker); marker = null; }
-  $("info").textContent = "A ligar...";
-  if (ws) ws.close();
-  ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
-  ws.onopen = () => ws.send(JSON.stringify({ type: "watch", id }));
-  ws.onmessage = e => {
-    const o = JSON.parse(e.data);
-    if (o.status === "entregue") { $("info").textContent = "Entrega concluída."; carregar(); }
-    if (o.lat == null) {
-      if (o.status !== "entregue") $("info").textContent = o.status === "aberto"
-        ? "Ainda sem entregador. O mapa atualiza quando alguém aceitar."
-        : "À espera da localização do entregador...";
-      return;
-    }
-    if (o.status !== "entregue") $("info").textContent = "Entregador a caminho. Atualiza sozinho.";
-    if (!marker) marker = L.marker([o.lat, o.lng]).addTo(mapa);
-    marker.setLatLng([o.lat, o.lng]);
-    mapa.setView([o.lat, o.lng], 15);
-  };
-}
-
-function fecharMapa() {
-  $("overlay").classList.remove("aberto");
-  if (ws) { ws.close(); ws = null; }
-}
-
-carregar();
-setInterval(carregar, 5000);
-</script>
-<script src="/pagamento.js"></script>
-<script>
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+  if (E.ls.raw("courierId")) {
+    $("tEntregador").textContent = "Continuar como entregador";
+    $("sEntregador").textContent = "Ver pedidos e entregas em curso";
+  }
+  $("bCliente").addEventListener("click", function () {
+    if (E.cliente.get()) { location.href = "/cliente.html"; return; }
+    E.cadastro(null).then(function (dados) { if (dados) location.href = "/cliente.html"; });
+  });
+})();
 </script>
 </body>
 </html>

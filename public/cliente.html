@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#fff7f1">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<title>Entregas Luanda - Cliente</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+</head>
+<body>
+<header class="topo">
+  <a class="marca" href="/" style="text-decoration:none">
+    <svg viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="130" fill="#ff6a13"/><path d="M256 92c-66 0-118 50-118 112 0 84 118 216 118 216s118-132 118-216c0-62-52-112-118-112z" fill="#16181d"/><rect x="204" y="160" width="104" height="90" rx="12" fill="#fff"/><path d="M204 190h104" stroke="#ff6a13" stroke-width="10"/></svg>
+    Entregas
+  </a>
+  <button type="button" class="avatar" id="avTopo" aria-label="O meu perfil">?</button>
+</header>
+
+<main class="conteudo">
+  <!-- INÍCIO -->
+  <section id="vInicio" class="vista ativa">
+    <div class="ola"><div class="tx"><small>Bem-vindo</small><b id="olaNome">Olá</b></div></div>
+    <div id="atual"><div class="esqueleto"></div></div>
+    <div class="atalhos">
+      <button type="button" class="atalho laranja" data-ir="vNovo">
+        <svg viewBox="0 0 24 24"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/></svg>
+        <b>Nova entrega</b><small>Pede em 1 minuto</small>
+      </button>
+      <button type="button" class="atalho" data-ir="vPedidos">
+        <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
+        <b>Os meus pedidos</b><small id="nPedidosTxt">Ver histórico</small>
+      </button>
+    </div>
+    <div class="titulo-sec"><b>Recentes</b><button type="button" data-ir="vPedidos">Ver todos</button></div>
+    <div id="recentes"></div>
+  </section>
+
+  <!-- NOVO PEDIDO -->
+  <section id="vNovo" class="vista">
+    <h1 class="titulo-pag">Nova entrega</h1>
+    <div class="card">
+      <label for="desc" style="margin-top:0">O que vais enviar?</label>
+      <input id="desc" maxlength="80" placeholder="Ex: caixa pequena, documentos" autocomplete="off">
+
+      <label>Recolha</label>
+      <button type="button" class="campo-mapa" id="bOrig">
+        <span class="pin pin-a mini">A</span><span class="campo-txt vazio" id="tOrig">Escolher no mapa</span><span class="seta">›</span>
+      </button>
+      <label>Entrega</label>
+      <button type="button" class="campo-mapa" id="bDest">
+        <span class="pin pin-b mini">B</span><span class="campo-txt vazio" id="tDest">Escolher no mapa</span><span class="seta">›</span>
+      </button>
+
+      <div class="resumo" id="resumo" hidden>
+        <div class="item"><b id="rKm">-</b><small>Distância</small></div>
+        <div class="item"><b id="rMin">-</b><small>Tempo</small></div>
+        <div class="item"><b id="rSug">-</b><small>Sugerido</small></div>
+      </div>
+      <button type="button" class="btn sec mini" id="bVerRota" style="margin-top:10px" hidden>Ver rota no mapa</button>
+      <p class="dica" id="dicaRota"></p>
+
+      <label for="preco">Preço que ofereces (Kz)</label>
+      <input id="preco" type="number" inputmode="numeric" min="500" step="100" placeholder="3000">
+      <p class="dica">O entregador recebe 90%. A plataforma fica com 10%.</p>
+      <p class="erro" id="erro"></p>
+      <button type="button" class="btn" id="bPublicar">Publicar pedido</button>
+    </div>
+  </section>
+
+  <!-- PEDIDOS -->
+  <section id="vPedidos" class="vista">
+    <h1 class="titulo-pag">Os meus pedidos</h1>
+    <div id="lista"><div class="esqueleto"></div></div>
+  </section>
+
+  <!-- PERFIL -->
+  <section id="vPerfil" class="vista">
+    <div class="perfil-topo"><div class="avatar" id="avGrande">?</div><b id="pNome"></b><small id="pTel"></small></div>
+    <div class="card" style="margin-top:14px">
+      <button type="button" class="btn sec" id="bEditar" style="margin-top:0">Editar os meus dados</button>
+      <a class="btn sec" href="/courier.html">Quero fazer entregas</a>
+      <button type="button" class="btn perigo" id="bSair">Terminar sessão</button>
+      <p class="dica">Os teus pedidos ficam guardados neste telemóvel. Se terminares a sessão, deixas de os ver aqui.</p>
+    </div>
+  </section>
+</main>
+
+<nav class="nav" aria-label="Navegação">
+  <button type="button" class="ativo" data-vista="vInicio">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg>Início
+  </button>
+  <button type="button" data-vista="vPedidos">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg>Pedidos<span class="badge" id="nBadge" hidden>0</span>
+  </button>
+  <button type="button" class="mais" data-vista="vNovo" aria-label="Nova entrega">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+  </button>
+  <button type="button" data-acao="rastrear">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>Rastrear
+  </button>
+  <button type="button" data-vista="vPerfil">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg>Perfil
+  </button>
+</nav>
+
+<script src="/common.js"></script>
+<script src="/mapa.js"></script>
+<script src="/pagamento.js"></script>
+<script>
+(function () {
+  var $ = E.$, esc = E.esc;
+  var eu = E.cliente.get();
+  if (!eu) { location.replace("/"); return; }
+  var origem = null, destino = null, info = null, precoMexido = false, ultimaAssinatura = "", pedidos = [];
+
+  function pintarEu() {
+    var ini = eu.nome.charAt(0).toUpperCase();
+    $("avTopo").textContent = ini; $("avGrande").textContent = ini;
+    $("olaNome").textContent = "Olá, " + eu.nome.split(" ")[0];
+    $("pNome").textContent = eu.nome; $("pTel").textContent = "+244 " + eu.telefone;
+  }
+  pintarEu();
+
+  // ---- navegação ----
+  function mostrar(id) {
+    var vs = document.querySelectorAll(".vista"), bs = document.querySelectorAll(".nav button[data-vista]");
+    for (var i = 0; i < vs.length; i++) vs[i].className = "vista" + (vs[i].id === id ? " ativa" : "");
+    for (var j = 0; j < bs.length; j++) {
+      var mais = bs[j].className.indexOf("mais") >= 0;
+      bs[j].className = (mais ? "mais " : "") + (bs[j].getAttribute("data-vista") === id ? "ativo" : "");
+    }
+    window.scrollTo(0, 0);
+    if (id === "vPedidos" || id === "vInicio") carregar();
+  }
+  function ativoDe(p) { return p.status === "aberto" || p.status === "aceito" || p.status === "recolhida"; }
+  function pedidoAtual() {
+    var i, a = null;
+    for (i = 0; i < pedidos.length; i++) if (pedidos[i].status === "aceito" || pedidos[i].status === "recolhida") return pedidos[i];
+    for (i = 0; i < pedidos.length; i++) if (pedidos[i].status === "aberto") { a = pedidos[i]; break; }
+    return a;
+  }
+  document.querySelector(".nav").addEventListener("click", function (e) {
+    var b = e.target.closest("button");
+    if (!b) return;
+    if (b.getAttribute("data-acao") === "rastrear") {
+      var p = pedidoAtual();
+      if (!p) { E.toast("Não tens nenhuma entrega em curso."); return; }
+      abrirMapa(p);
+      return;
+    }
+    mostrar(b.getAttribute("data-vista"));
+  });
+  document.querySelector("main").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-ir]");
+    if (b) mostrar(b.getAttribute("data-ir"));
+  });
+  $("avTopo").addEventListener("click", function () { mostrar("vPerfil"); });
+
+  // ---- perfil ----
+  $("bEditar").addEventListener("click", function () {
+    E.cadastro(eu).then(function (d) { if (d) { eu = d; pintarEu(); E.toast("Dados atualizados.", "ok"); } });
+  });
+  $("bSair").addEventListener("click", function () {
+    if (confirm("Terminar sessão? Os pedidos deixam de aparecer neste telemóvel.")) {
+      E.cliente.sair(); E.ls.del("pedidos_v2"); location.href = "/";
+    }
+  });
+
+  // ---- novo pedido ----
+  function pintarCampo(idTxt, p) {
+    var el = $(idTxt);
+    el.textContent = p ? p.texto : "Escolher no mapa";
+    el.className = "campo-txt" + (p ? "" : " vazio");
+  }
+  function escolher(tipo) {
+    E.escolherPonto({
+      titulo: tipo === "a" ? "Onde recolher a encomenda?" : "Para onde vai a encomenda?",
+      tipo: tipo,
+      inicial: tipo === "a" ? origem : destino,
+      perto: tipo === "b" ? origem : destino
+    }).then(function (p) {
+      if (!p) return;
+      if (tipo === "a") { origem = p; pintarCampo("tOrig", p); } else { destino = p; pintarCampo("tDest", p); }
+      calcular();
+    });
+  }
+  $("bOrig").addEventListener("click", function () { escolher("a"); });
+  $("bDest").addEventListener("click", function () { escolher("b"); });
+
+  function calcular() {
+    info = null;
+    $("resumo").hidden = true; $("bVerRota").hidden = true;
+    if (!origem || !destino) { $("dicaRota").textContent = ""; return; }
+    if (E.dist(origem, destino) < 0.05) { $("dicaRota").textContent = "A recolha e a entrega estão no mesmo sítio."; return; }
+    $("dicaRota").textContent = "A calcular a rota...";
+    var a = origem, b = destino;
+    E.rota(a, b).then(function (r) {
+      if (a !== origem || b !== destino) return;
+      info = r;
+      $("rKm").textContent = E.km(r.km); $("rMin").textContent = "~" + E.min(r.min);
+      var s = E.sugerirPreco(r.km);
+      $("rSug").textContent = E.kz(s);
+      $("resumo").hidden = false; $("bVerRota").hidden = false;
+      $("dicaRota").textContent = r.aproximada ? "Não foi possível traçar pelas ruas agora. Distância e tempo são aproximados." : "";
+      if (!precoMexido) $("preco").value = s;
+    });
+  }
+  $("preco").addEventListener("input", function () { precoMexido = true; });
+  $("bVerRota").addEventListener("click", function () {
+    if (!origem || !destino) return;
+    E.mapaPedido({ titulo: "Rota do pedido", papel: "previa", pedido: { id: "previa", status: "aberto", origem: origem, destino: destino, distanciaKm: info ? info.km : 0 } });
+  });
+
+  $("bPublicar").addEventListener("click", function () {
+    var erro = $("erro"), btn = $("bPublicar");
+    var d = $("desc").value.trim(), preco = Math.round(Number($("preco").value));
+    if (!d) { erro.textContent = "Descreve a encomenda."; return; }
+    if (!origem) { erro.textContent = "Escolhe o ponto de recolha no mapa."; return; }
+    if (!destino) { erro.textContent = "Escolhe o ponto de entrega no mapa."; return; }
+    if (!info) { erro.textContent = "Espera o cálculo da rota."; return; }
+    if (!(preco >= 500)) { erro.textContent = "O preço mínimo é 500 Kz."; return; }
+    erro.textContent = "";
+    btn.setAttribute("disabled", "disabled"); btn.textContent = "A publicar...";
+    E.api("/api/orders", { method: "POST", body: { cliente: { nome: eu.nome, telefone: eu.telefone }, descricao: d, origem: origem, destino: destino, distanciaKm: info.km, duracaoMin: info.min, preco: preco } }).then(function (r) {
+      btn.removeAttribute("disabled"); btn.textContent = "Publicar pedido";
+      if (!r.ok) { erro.textContent = r.data.erro || "Não foi possível publicar."; return; }
+      var guardados = E.ls.get("pedidos_v2", []);
+      guardados.unshift({ id: r.data.pedido.id, token: r.data.token });
+      E.ls.set("pedidos_v2", guardados.slice(0, 50));
+      $("desc").value = ""; $("preco").value = "";
+      origem = destino = info = null; precoMexido = false;
+      pintarCampo("tOrig", null); pintarCampo("tDest", null); calcular();
+      E.toast("Pedido publicado.", "ok");
+      ultimaAssinatura = "";
+      mostrar("vInicio");
+      E.pagar(r.data.pedido, r.data.token, function () { ultimaAssinatura = ""; carregar(); });
+    });
+  });
+
+  // ---- pedidos ----
+  function tokenDe(id) {
+    var l = E.ls.get("pedidos_v2", []);
+    for (var i = 0; i < l.length; i++) if (l[i].id === id) return l[i].token;
+    return "";
+  }
+
+  function abrirMapa(p) {
+    var token = tokenDe(p.id);
+    E.mapaPedido({
+      titulo: p.descricao, papel: "cliente", pedido: p, token: token,
+      buscar: function () {
+        return E.api("/api/orders/mine", { method: "POST", body: { pedidos: [{ id: p.id, token: token }] } }).then(function (r) {
+          return r.ok && r.data.pedidos && r.data.pedidos[0] ? r.data.pedidos[0] : null;
+        });
+      }
+    });
+  }
+
+  function cartao(p) {
+    var h = '<article class="card pedido" data-id="' + p.id + '">';
+    h += '<div class="linha-topo"><b>' + esc(p.descricao) + "</b>" + E.chipEstado(p.status) + "</div>";
+    h += '<small>' + esc(E.idCurto(p.id)) + "</small>";
+    h += E.passos(p.status) + E.trajeto(p.origem, p.destino);
+    h += '<div class="meta"><span class="grande">' + E.kz(p.preco) + "</span><span>" + E.km(p.distanciaKm) + "</span><span>" + E.dataHora(p.criadoEm) + "</span></div>";
+    if (p.status !== "cancelado") {
+      var pg = p.pago ? '<span class="estado pago">Pago (teste)</span>' : p.metodo === "dinheiro" ? '<span class="estado neutro">Pagas em dinheiro</span>' : '<span class="estado e-aberto">Por pagar</span>';
+      h += '<div style="margin-top:4px">' + pg + "</div>";
+    }
+    if (p.entregador) {
+      h += '<div class="caixa info"><div class="linha-contacto" style="margin-top:0"><div class="quem"><b>' + esc(p.entregador.nome) + "</b>" + E.nota(p.entregador.media, p.entregador.avaliacoes) + "<br><small>" + p.entregador.entregas + " entregas feitas</small></div>" +
+        ((p.status === "aceito" || p.status === "recolhida") ? E.contactoBtns(p.entregador.telefone) : "") + "</div></div>";
+    }
+    if (p.pin && (p.status === "aceito" || p.status === "recolhida")) {
+      h += '<div class="caixa info"><small>Código de confirmação</small><div class="pin-codigo">' + esc(p.pin) + "</div><small>Dá este código ao entregador só quando receberes a encomenda.</small></div>";
+    }
+    if (p.avaliacao) {
+      h += '<div class="caixa ok">A tua avaliação: ' + E.estrelas(p.avaliacao.estrelas) + (p.avaliacao.comentario ? "<br>" + esc(p.avaliacao.comentario) : "") + "</div>";
+    }
+    var acoes = "";
+    if (ativoDe(p)) acoes += '<button type="button" class="btn preto" data-acao="mapa">' + (p.status === "aberto" ? "Ver rota" : "Acompanhar no mapa") + "</button>";
+    if (!p.pago && p.metodo !== "dinheiro" && p.status !== "cancelado" && p.status !== "entregue")
+      acoes += '<button type="button" class="btn sec" data-acao="pagar">Pagar</button>';
+    if (p.status === "aberto") acoes += '<button type="button" class="btn perigo" data-acao="cancelar">Cancelar pedido</button>';
+    if (p.status === "entregue" && !p.avaliacao) acoes += '<button type="button" class="btn" data-acao="avaliar">Avaliar o entregador</button>';
+    if (acoes) h += '<div class="linha-btn" style="margin-top:4px">' + acoes + "</div>";
+    return h + "</article>";
+  }
+
+  function cartaoAtual(p) {
+    if (!p) {
+      return '<div class="atual-card vazio"><b style="font-size:18px">Sem entregas em curso</b><p>Quando fizeres um pedido, acompanhas aqui o entregador em tempo real.</p>' +
+        '<button type="button" class="btn" data-ir="vNovo">Fazer um pedido</button></div>';
+    }
+    var h = '<div class="atual-card" data-id="' + p.id + '"><div class="cab"><div><small>Entrega atual</small><b>' + esc(E.idCurto(p.id)) + "</b></div>" + E.chipEstado(p.status) + "</div>";
+    h += E.passos(p.status) + E.trajeto(p.origem, p.destino);
+    h += '<div class="meta"><span class="grande">' + E.kz(p.preco) + "</span><span>" + E.km(p.distanciaKm) + "</span></div>";
+    if (p.entregador) h += '<div class="linha-contacto"><div class="quem"><small>Entregador</small><b>' + esc(p.entregador.nome) + "</b></div>" + ((p.status === "aceito" || p.status === "recolhida") ? E.contactoBtns(p.entregador.telefone) : "") + "</div>";
+    h += '<button type="button" class="btn preto" data-acao="mapa-atual">' + (p.status === "aberto" ? "Ver rota no mapa" : "Acompanhar no mapa") + "</button></div>";
+    return h;
+  }
+
+  function recente(p) {
+    return '<button type="button" class="recente" data-ir="vPedidos"><div class="tx"><b>' + esc(p.descricao) + "</b><small>" + E.dataHora(p.criadoEm) + " · " + E.kz(p.preco) + "</small></div>" + E.chipEstado(p.status) + "</button>";
+  }
+
+  function desenhar() {
+    var l = $("lista");
+    if (!pedidos.length) {
+      l.innerHTML = '<div class="card"><p class="vazio-txt">Ainda não fizeste nenhum pedido.</p><button type="button" class="btn" data-ir="vNovo">Fazer o primeiro pedido</button></div>';
+    } else l.innerHTML = pedidos.map(cartao).join("");
+    var atual = pedidoAtual();
+    $("atual").innerHTML = cartaoAtual(atual);
+    var resto = pedidos.filter(function (p) { return !atual || p.id !== atual.id; }).slice(0, 3);
+    $("recentes").innerHTML = resto.length ? resto.map(recente).join("") : '<p class="vazio-txt">Ainda sem pedidos anteriores.</p>';
+    var ativos = pedidos.filter(ativoDe).length;
+    $("nBadge").textContent = ativos; $("nBadge").hidden = !ativos;
+    $("nPedidosTxt").textContent = pedidos.length ? pedidos.length + (pedidos.length === 1 ? " pedido" : " pedidos") : "Ver histórico";
+  }
+
+  var aCarregar = false;
+  function carregar() {
+    var guardados = E.ls.get("pedidos_v2", []);
+    if (!guardados.length) { pedidos = []; ultimaAssinatura = "vazio"; desenhar(); return; }
+    if (aCarregar) return;
+    aCarregar = true;
+    E.api("/api/orders/mine", { method: "POST", body: { pedidos: guardados } }).then(function (r) {
+      aCarregar = false;
+      if (!r.ok) { if (!ultimaAssinatura) $("atual").innerHTML = '<div class="card"><p class="vazio-txt">Sem ligação. A tentar de novo...</p></div>'; return; }
+      var vivos = {}, i;
+      for (i = 0; i < r.data.pedidos.length; i++) vivos[r.data.pedidos[i].id] = true;
+      var limpos = guardados.filter(function (g) { return vivos[g.id]; });
+      if (limpos.length !== guardados.length) E.ls.set("pedidos_v2", limpos);
+      var ass = JSON.stringify(r.data.pedidos);
+      if (ass === ultimaAssinatura) return;
+      ultimaAssinatura = ass;
+      pedidos = r.data.pedidos;
+      desenhar();
+    });
+  }
+
+  document.querySelector("main").addEventListener("click", function (e) {
+    var b = e.target.closest("button[data-acao]");
+    if (!b) return;
+    var acao = b.getAttribute("data-acao");
+    if (acao === "mapa-atual") { var a = pedidoAtual(); if (a) abrirMapa(a); return; }
+    var art = b.closest("article");
+    if (!art) return;
+    var id = art.getAttribute("data-id"), token = tokenDe(id), p = null;
+    for (var i = 0; i < pedidos.length; i++) if (pedidos[i].id === id) p = pedidos[i];
+    if (!p) return;
+    if (acao === "mapa") abrirMapa(p);
+    if (acao === "pagar") E.pagar(p, token, function () { ultimaAssinatura = ""; carregar(); });
+    if (acao === "avaliar") avaliar(p, token);
+    if (acao === "cancelar" && confirm("Cancelar este pedido?")) {
+      E.api("/api/orders/" + id + "/cancel", { method: "POST", body: { token: token } }).then(function (r) {
+        if (r.ok) E.toast("Pedido cancelado.", "ok"); else E.toast(r.data.erro || "Não foi possível cancelar.", "erro");
+        ultimaAssinatura = ""; carregar();
+      });
+    }
+  });
+
+  // ---- avaliação ----
+  function avaliar(p, token) {
+    var nota = 0;
+    var corpo = document.createElement("div");
+    corpo.innerHTML = '<p class="suave" style="text-align:center;margin:0">Como foi a entrega com <b>' + esc(p.entregador ? p.entregador.nome : "o entregador") + '</b>?</p>' +
+      '<div class="stars-escolha"><button type="button" data-n="1">★</button><button type="button" data-n="2">★</button><button type="button" data-n="3">★</button><button type="button" data-n="4">★</button><button type="button" data-n="5">★</button></div>' +
+      '<label>Comentário (opcional)</label><textarea maxlength="200" placeholder="Foi pontual? Cuidou da encomenda?"></textarea>' +
+      '<p class="erro"></p><button type="button" class="btn enviar">Enviar avaliação</button>';
+    var sh = E.sheet({ titulo: "Avaliar entrega", corpo: corpo });
+    var bs = corpo.querySelectorAll(".stars-escolha button"), erro = corpo.querySelector(".erro");
+    corpo.querySelector(".stars-escolha").addEventListener("click", function (e) {
+      var n = Number(e.target.getAttribute("data-n"));
+      if (!n) return;
+      nota = n; erro.textContent = "";
+      for (var i = 0; i < bs.length; i++) bs[i].className = i < n ? "on" : "";
+    });
+    corpo.querySelector(".enviar").addEventListener("click", function () {
+      if (!nota) { erro.textContent = "Escolhe de 1 a 5 estrelas."; return; }
+      E.api("/api/orders/" + p.id + "/rate", { method: "POST", body: { token: token, estrelas: nota, comentario: corpo.querySelector("textarea").value } }).then(function (r) {
+        if (!r.ok) { erro.textContent = r.data.erro || "Não foi possível enviar."; return; }
+        E.toast("Obrigado pela avaliação.", "ok");
+        sh.fechar(); ultimaAssinatura = ""; carregar();
+      });
+    });
+  }
+
+  carregar();
+  setInterval(function () { if (!document.hidden) carregar(); }, 5000);
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) carregar(); });
+})();
+</script>
+</body>
+</html>
