@@ -1,128 +1,66 @@
+// Folha de pagamento do cliente. MODO DE TESTE: nenhum valor é cobrado.
+// Quando escolheres o gateway (EMIS GPO, AppyPay, IZI Pay...), a chamada real entra no servidor
+// (rota /api/orders/:id/pay), nunca neste ficheiro: as chaves do gateway não podem ir para o telemóvel.
 (function () {
-  const COMISSAO = 0.10;
-  const $ = id => document.getElementById(id);
-  const kz = n => Number(n).toLocaleString("pt-PT") + " Kz";
-  const ids = () => { try { return JSON.parse(localStorage.meus || "[]"); } catch { return []; } };
-  let pedido = null, metodo = "express";
+  var E = window.E;
+  var METODOS = [
+    { id: "express", nome: "Multicaixa Express", pedeTel: true },
+    { id: "unitel", nome: "Unitel Money", pedeTel: true },
+    { id: "referencia", nome: "Referência Multicaixa", pedeTel: false }
+  ];
 
-  const st = document.createElement("style");
-  st.textContent = `
-#pgOverlay{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:flex-end;z-index:2000}
-#pgOverlay.aberto{display:flex}
-#pgOverlay .pg-sheet{background:#fff;width:100%;border-radius:20px 20px 0 0;padding:12px 16px 20px;max-height:90vh;overflow:auto}
-#pgOverlay .pg-puxador{width:44px;height:5px;background:#cbd5d1;border-radius:99px;margin:0 auto 12px}
-#pgOverlay .pg-topo{display:flex;justify-content:space-between;align-items:center}
-#pgOverlay h2{font-size:17px;margin:0}
-#pgOverlay .pg-teste{background:#fef3c7;color:#92400e;font-size:13px;padding:8px 10px;border-radius:8px;margin:10px 0}
-#pgOverlay .pg-resumo{border:1px solid #dde5e3;border-radius:12px;padding:6px 12px;margin-bottom:12px}
-#pgOverlay .pg-linha{display:flex;justify-content:space-between;gap:12px;padding:6px 0;font-size:14px}
-#pgOverlay .pg-linha:nth-child(3){font-weight:600;border-top:1px solid #dde5e3;margin-top:4px;padding-top:10px}
-#pgOverlay .pg-linha:nth-child(n+4){color:#5b6b68;font-size:13px}
-#pgOverlay .pg-metodos{display:grid;grid-template-columns:1fr;gap:8px;margin-bottom:10px}
-#pgOverlay .pg-metodos button{width:100%;margin:0;padding:12px;background:#fff;color:#14211f;border:1px solid #dde5e3;font-weight:500;text-align:left}
-#pgOverlay .pg-metodos button.on{border:2px solid #0f766e;background:#f0fdfa}
-#pgOverlay .pg-x,#pgOverlay .pg-depois{width:auto;margin:0;padding:6px 12px;background:#fff;color:#0f766e;border:1px solid #0f766e}
-#pgOverlay .pg-depois{width:100%;margin-top:8px;padding:12px}
-#pgOverlay .pg-msg{font-size:13px;min-height:18px;margin:8px 0 0}
-#pgOverlay .pg-msg.erro{color:#b91c1c}
-#pgOverlay .pg-msg.ok{color:#166534}
-`;
-  document.head.appendChild(st);
+  // pedido: vista do cliente. token: segredo do pedido. depois(): chamado após pagar.
+  E.pagar = function (pedido, token, depois) {
+    var metodo = "express";
+    var com = E.comissaoDe(pedido.preco);
+    var corpo = document.createElement("div");
+    var h = '<div class="caixa aviso">Modo de teste: nenhum valor é cobrado.</div>';
+    h += '<p class="dica" style="margin-top:10px">O pedido só é enviado aos entregadores depois de pago. Se não pagares em 30 minutos, é cancelado.</p>';
+    h += '<div style="margin-top:12px">';
+    h += '<div class="linha-res"><span>Encomenda</span><span>' + E.esc(pedido.descricao) + "</span></div>";
+    h += '<div class="linha-res total"><span>Total a pagar</span><span>' + E.kz(pedido.preco) + "</span></div>";
+    h += '<div class="linha-res suave"><span>O entregador recebe</span><span>' + E.kz(pedido.preco - com) + "</span></div>";
+    h += '<div class="linha-res suave"><span>Comissão da plataforma (' + Math.round(E.COMISSAO * 100) + "%)</span><span>" + E.kz(com) + "</span></div></div>";
+    h += '<div class="metodos">';
+    METODOS.forEach(function (m, i) { h += '<button type="button" data-m="' + m.id + '"' + (i === 0 ? ' class="on"' : "") + ">" + m.nome + "</button>"; });
+    h += '</div><div class="tel-caixa"><label>Telemóvel</label><input class="tel" type="tel" inputmode="numeric" maxlength="9" placeholder="9XXXXXXXX"></div>';
+    h += '<p class="erro"></p><button type="button" class="btn pagar">Pagar ' + E.kz(pedido.preco) + '</button>';
+    h += '<button type="button" class="btn sec depois">Pagar daqui a pouco</button>';
+    corpo.innerHTML = h;
+    var tel = corpo.querySelector(".tel"), erro = corpo.querySelector(".erro"), btn = corpo.querySelector(".pagar");
+    var caixaTel = corpo.querySelector(".tel-caixa");
+    var sh = E.sheet({ titulo: "Pagar entrega", corpo: corpo });
 
-  const modal = document.createElement("div");
-  modal.id = "pgOverlay";
-  modal.innerHTML = `
-  <div class="pg-sheet">
-    <div class="pg-puxador"></div>
-    <div class="pg-topo"><h2>Pagar entrega</h2><button id="pgFechar" class="pg-x">Fechar</button></div>
-    <p class="pg-teste">Modo de teste: nenhum valor é cobrado.</p>
-    <div id="pgResumo" class="pg-resumo"></div>
-    <div id="pgMetodos" class="pg-metodos">
-      <button data-m="express" class="on">Multicaixa Express</button>
-      <button data-m="unitel">Unitel Money</button>
-      <button data-m="ref">Referência Multicaixa</button>
-    </div>
-    <div id="pgTelBox"><label>Telemóvel</label><input id="pgTel" type="tel" inputmode="numeric" maxlength="9" placeholder="9XXXXXXXX"></div>
-    <p id="pgMsg" class="pg-msg"></p>
-    <button id="pgPagar">Pagar</button>
-    <button id="pgDepois" class="pg-depois">Pagar mais tarde</button>
-  </div>`;
-  document.body.appendChild(modal);
-
-  function msg(t, tipo) { const m = $("pgMsg"); m.textContent = t; m.className = "pg-msg " + (tipo || ""); }
-
-  function resumo(o) {
-    const c = Math.round(o.preco * COMISSAO);
-    const el = $("pgResumo");
-    el.replaceChildren();
-    [["Encomenda", o.descricao], ["Rota", o.origem + " → " + o.destino], ["Total a pagar", kz(o.preco)],
-     ["O entregador recebe", kz(o.preco - c)], ["Comissão da plataforma", kz(c)]].forEach(([a, b]) => {
-      const r = document.createElement("div"); r.className = "pg-linha";
-      const s1 = document.createElement("span"); s1.textContent = a;
-      const s2 = document.createElement("span"); s2.textContent = b;
-      r.append(s1, s2); el.appendChild(r);
+    corpo.querySelector(".metodos").addEventListener("click", function (e) {
+      var id = e.target.getAttribute("data-m");
+      if (!id) return;
+      metodo = id;
+      var bs = corpo.querySelectorAll(".metodos button");
+      for (var i = 0; i < bs.length; i++) bs[i].className = bs[i].getAttribute("data-m") === id ? "on" : "";
+      var m = METODOS.filter(function (x) { return x.id === id; })[0];
+      caixaTel.style.display = m.pedeTel ? "block" : "none";
+      btn.textContent = "Pagar " + E.kz(pedido.preco);
+      erro.textContent = "";
     });
-  }
+    corpo.querySelector(".depois").addEventListener("click", sh.fechar);
 
-  function fechar() { modal.classList.remove("aberto"); }
-
-  async function abrir(id) {
-    let todos = [];
-    try { todos = await (await fetch("/api/orders")).json(); } catch {}
-    pedido = todos.find(o => o.id === id);
-    if (!pedido) return;
-    resumo(pedido);
-    msg("");
-    $("pgTel").value = "";
-    modal.classList.add("aberto");
-  }
-  window.abrirPagamento = abrir;
-
-  // PONTO DE INTEGRAÇÃO: trocar este simulador pela chamada ao teu servidor,
-  // que fala com o gateway (AppyPay, IZI Pay, EMIS GPO). As chaves ficam só no servidor.
-  async function iniciarPagamento({ pedidoId, valor, metodo, telefone }) {
-    await new Promise(r => setTimeout(r, 1500));
-    return { ok: true, referencia: "TESTE-" + String(Date.now()).slice(-6) };
-  }
-
-  $("pgMetodos").addEventListener("click", e => {
-    const m = e.target.dataset.m;
-    if (!m) return;
-    metodo = m;
-    document.querySelectorAll("#pgMetodos button").forEach(b => b.classList.toggle("on", b.dataset.m === m));
-    $("pgTelBox").style.display = m === "ref" ? "none" : "block";
-  });
-
-  $("pgFechar").onclick = fechar;
-  $("pgDepois").onclick = fechar;
-  modal.addEventListener("click", e => { if (e.target === modal) fechar(); });
-
-  $("pgPagar").onclick = async () => {
-    const tel = $("pgTel").value.trim();
-    if (metodo !== "ref" && !/^9\d{8}$/.test(tel)) { msg("Escreve um número com 9 dígitos, a começar por 9.", "erro"); return; }
-    const btn = $("pgPagar");
-    btn.disabled = true; btn.textContent = "A processar...";
-    try {
-      const r = await iniciarPagamento({ pedidoId: pedido.id, valor: pedido.preco, metodo, telefone: tel });
-      if (!r.ok) throw new Error("falhou");
-      let pagos = []; try { pagos = JSON.parse(localStorage.pagos || "[]"); } catch {}
-      localStorage.pagos = JSON.stringify([...pagos, pedido.id]);
-      msg(metodo === "ref" ? "Referência de teste: " + r.referencia : "Pagamento de teste confirmado.", "ok");
-      setTimeout(fechar, 2200);
-    } catch {
-      msg("Não foi possível pagar. Tenta outra vez.", "erro");
-    } finally {
-      btn.disabled = false; btn.textContent = "Pagar";
-    }
+    btn.addEventListener("click", function () {
+      var m = METODOS.filter(function (x) { return x.id === metodo; })[0];
+      if (m.pedeTel && !/^9\d{8}$/.test(tel.value.trim())) { erro.textContent = "Escreve um número com 9 dígitos, a começar por 9."; return; }
+      erro.textContent = "";
+      btn.setAttribute("disabled", "disabled");
+      btn.textContent = "A processar...";
+      E.api("/api/orders/" + pedido.id + "/pay", { method: "POST", body: { token: token, metodo: metodo } }).then(function (r) {
+        if (!r.ok) {
+          erro.textContent = r.data.erro || "Não foi possível pagar. Tenta outra vez.";
+          btn.removeAttribute("disabled");
+          btn.textContent = "Pagar " + E.kz(pedido.preco);
+          return;
+        }
+        E.toast(metodo === "referencia" ? "Referência de teste: " + r.data.referencia : "Pagamento de teste confirmado. O pedido já está visível aos entregadores.", "ok");
+        sh.fechar();
+        if (depois) depois();
+      });
+    });
   };
-
-  const original = window.criar;
-  if (typeof original === "function") {
-    window.criar = async function () {
-      const antes = ids().length;
-      await original.apply(this, arguments);
-      const depois = ids();
-      if (depois.length > antes) abrir(depois[depois.length - 1]);
-    };
-  }
 })();

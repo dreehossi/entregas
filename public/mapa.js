@@ -58,6 +58,32 @@
     });
   };
 
+  // Lê coordenadas de um texto colado: link do Google Maps / WhatsApp, "geo:" ou "lat, lng".
+  // Devolve {lat, lng}, "curto" (link encurtado que não dá para abrir aqui) ou null.
+  E.lerCoordenadas = function (texto) {
+    var t = String(texto || "").trim();
+    try { t = decodeURIComponent(t); } catch (e) {}
+    var N = "(-?\\d{1,3}\\.\\d+)", m;
+    var padroes = [
+      new RegExp("@" + N + "," + N),
+      new RegExp("[?&](?:q|ll|query|center|destination|daddr)=" + N + "[,+ ]+" + N),
+      new RegExp("!3d" + N + "!4d" + N),
+      new RegExp("geo:" + N + "," + N),
+      new RegExp("^" + N + "\\s*[,;]\\s*" + N + "$")
+    ];
+    for (var i = 0; i < padroes.length; i++) {
+      m = t.match(padroes[i]);
+      if (m) {
+        var lat = parseFloat(m[1]), lng = parseFloat(m[2]);
+        if (lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) return { lat: lat, lng: lng };
+      }
+    }
+    var virg = t.match(/^(-?\d{1,3}),(\d+)\s*[;\s]\s*(-?\d{1,3}),(\d+)$/);   // 8,83 13,23 (vírgula decimal)
+    if (virg) return { lat: parseFloat(virg[1] + "." + virg[2]), lng: parseFloat(virg[3] + "." + virg[4]) };
+    if (/(maps\.app\.goo\.gl|goo\.gl\/maps|g\.co\/kgs|share\.google)/i.test(t)) return "curto";
+    return null;
+  };
+
   var cacheEnd = {};
   E.enderecoDe = function (lat, lng) {
     var chave = lat.toFixed(4) + "," + lng.toFixed(4);
@@ -104,7 +130,7 @@
       var corpo = document.createElement("div");
       corpo.className = "picker";
       corpo.innerHTML =
-        '<div class="busca"><input class="q" type="search" placeholder="Procurar rua ou bairro" autocomplete="off">' +
+        '<div class="busca"><input class="q" type="search" placeholder="Procurar rua, bairro ou colar localização" autocomplete="off">' +
         '<button type="button" class="btn mini sec gps">Estou aqui</button></div>' +
         '<div class="resultados"></div>' +
         '<div class="mapa-caixa"></div>' +
@@ -177,6 +203,17 @@
       function pesquisar() {
         var t = q.value.trim();
         if (t.length < 3) { res.innerHTML = ""; return; }
+        var col = E.lerCoordenadas(t);
+        if (col === "curto") { res.innerHTML = "<p>Este link curto não mostra as coordenadas. Abre-o, toca em partilhar e copia o endereço ou as coordenadas, ou marca o ponto no mapa.</p>"; return; }
+        if (col) {
+          if (!E.dentroDeLuanda(col.lat, col.lng)) { res.innerHTML = "<p>Essa localização fica fora de Luanda.</p>"; return; }
+          res.innerHTML = "";
+          q.blur();
+          map.setView([col.lat, col.lng], 17);
+          colocar(col.lat, col.lng);
+          E.toast("Localização colada. Confirma o ponto.", "ok");
+          return;
+        }
         res.innerHTML = "<p>A procurar...</p>";
         E.pesquisar(t).then(
           function (lista) {
@@ -254,10 +291,11 @@
     // ----- painel escuro -----
     function pintarPainel() {
       var st = status, chip = E.estado(st);
+      var porPagar = papel === "cliente" && st === "aberto" && !o.pago;
       var cls = st === "entregue" ? " ok" : st === "cancelado" ? " mau" : "";
       var h = '<button type="button" class="pe-puxa" aria-label="Expandir ou recolher"></button>';
       h += '<div class="pe-cab"><div><small>' + (previa ? "Pré-visualização" : "ID da encomenda") + "</small><b>" + (previa ? "Rota" : E.esc(E.idCurto(o.id))) + "</b></div>";
-      h += '<span class="pe-chip' + cls + '">' + (previa ? "Rota" : E.esc(papel === "entregador" && st === "aceito" ? "Vai recolher" : papel === "entregador" && st === "recolhida" ? "Vai entregar" : chip.txt)) + "</span></div>";
+      h += '<span class="pe-chip' + cls + '">' + (previa ? "Rota" : E.esc(papel === "entregador" && st === "aceito" ? "Vai recolher" : papel === "entregador" && st === "recolhida" ? "Vai entregar" : porPagar ? "Aguardando pagamento" : chip.txt)) + "</span></div>";
       if (!previa) h += E.passos(st);
       h += '<div class="pe-extra"><div class="pe-datas"><div><small>Criado</small><b>' + (o.criadoEm ? E.dataHora(o.criadoEm) : "Agora") + "</b></div>";
       h += "<div><small>" + E.esc(eta.rot) + '</small><b class="pe-eta">' + E.esc(eta.val) + "</b></div></div>";
@@ -266,11 +304,14 @@
       h += '<div class="pe-grelha">';
       if (!previa) {
         var quem = o.cliente && typeof o.cliente === "object" ? o.cliente.nome : o.cliente;
-        if (quem) h += '<div class="pe-cel"><small>Cliente</small><b>' + E.esc(quem) + "</b></div>";
+        if (quem && papel !== "cliente") h += '<div class="pe-cel"><small>Pedido por</small><b>' + E.esc(quem) + "</b></div>";
+        if (o.destinatario) h += '<div class="pe-cel"><small>Destinatário</small><b>' + E.esc(o.destinatario.nome) + "</b></div>";
         h += '<div class="pe-cel laranja"><small>Valor da entrega</small><b>' + E.kz(o.preco) + "</b></div>";
       }
       h += '<div class="pe-cel"><small>Distância</small><b>' + E.km(o.distanciaKm || (rotaAB && rotaAB.km)) + "</b></div>";
       if (o.descricao) h += '<div class="pe-cel"><small>Encomenda</small><b>' + E.esc(o.descricao) + "</b></div>";
+      if (o.pesoKg) h += '<div class="pe-cel"><small>Peso e tamanho</small><b>' + E.esc(String(o.pesoKg).replace(".", ",")) + " kg · " + E.esc(o.tamanho || "") + "</b></div>";
+      if (o.obs) h += '<div class="pe-cel" style="grid-column:1/3"><small>Observações</small><b>' + E.esc(o.obs) + "</b></div>";
       h += "</div></div>";
 
       var ativo = st === "aceito" || st === "recolhida";
@@ -280,12 +321,19 @@
           h += "<small>Entregador</small> " + (o.entregador.media ? E.estrelas(o.entregador.media) : "") + "</div>";
           h += ativo ? E.contactoBtns(o.entregador.telefone) : "";
           h += "</div>";
+        } else if (porPagar) {
+          h += '<div class="pe-procura"><i></i><div><b>Aguardando o teu pagamento</b><br><small style="color:#9aa0aa">Depois de pagar, o pedido segue para os entregadores.</small></div></div>';
         } else if (st === "aberto") {
           h += '<div class="pe-procura"><i></i><div><b>À procura de entregador</b><br><small style="color:#9aa0aa">Vais ser avisado quando alguém aceitar.</small></div></div>';
         }
-        if (o.pin && ativo) h += '<div class="pe-pin"><small>Código de confirmação. Dá-o só quando receberes a encomenda.</small><b>' + E.esc(o.pin) + "</b></div>";
-      } else if (papel === "entregador" && o.cliente && typeof o.cliente === "object" && ativo) {
-        h += '<div class="pe-ent"><div class="av">' + E.esc(String(o.cliente.nome || "?").charAt(0).toUpperCase()) + '</div><div class="quem"><b>' + E.esc(o.cliente.nome) + "</b><small>Cliente</small></div>" + E.contactoBtns(o.cliente.telefone) + "</div>";
+        if (o.pin && ativo) h += '<div class="pe-pin"><small>Código de confirmação. Só o destinatário o deve dar ao entregador, quando receber a encomenda.</small><b>' + E.esc(o.pin) + "</b></div>";
+      } else if (papel === "entregador" && ativo) {
+        var linhaC = function (rot, c) {
+          return c ? '<div class="pe-ent"><div class="av">' + E.esc(String(c.nome || "?").charAt(0).toUpperCase()) + '</div><div class="quem"><b>' + E.esc(c.nome) + "</b><small>" + rot + "</small></div>" + E.contactoBtns(c.telefone) + "</div>" : "";
+        };
+        if (st === "aceito") h += linhaC("Contacto na recolha", o.recolha);
+        h += linhaC("Destinatário (dá-te o código)", o.destinatario);
+        if (o.cliente && typeof o.cliente === "object" && (!o.destinatario || o.cliente.telefone !== o.destinatario.telefone) && (st === "recolhida" || !o.recolha || o.recolha.telefone !== o.cliente.telefone)) h += linhaC("Quem pediu", o.cliente);
       }
       if (h === ultimoHtml) return;
       ultimoHtml = h;

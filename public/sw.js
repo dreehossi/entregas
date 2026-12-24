@@ -1,5 +1,5 @@
 // Service worker simples: rede primeiro, com a "casca" da app em cache para abrir sem rede.
-var V = "entregas-v3";
+var V = "entregas-v5";
 var CASCA = ["/", "/cliente.html", "/courier.html", "/style.css", "/common.js", "/mapa.js", "/pagamento.js", "/icon.svg", "/icon-192.png"];
 self.addEventListener("install", function (e) {
   e.waitUntil(caches.open(V).then(function (c) { return c.addAll(CASCA); }).then(function () { return self.skipWaiting(); }));

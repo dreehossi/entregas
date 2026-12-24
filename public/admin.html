@@ -37,6 +37,7 @@
       <button type="button" class="ativo" data-aba="pResumo">Resumo</button>
       <button type="button" data-aba="pEnt" id="abaEnt">Entregadores</button>
       <button type="button" data-aba="pPed">Pedidos</button>
+      <button type="button" data-aba="pRep">Repasses</button>
     </div>
     <div id="pResumo" class="vista ativa"></div>
     <div id="pEnt" class="vista">
@@ -47,6 +48,7 @@
       <div class="filtros" id="fPed"></div>
       <div id="listaPed"></div>
     </div>
+    <div id="pRep" class="vista"></div>
   </section>
 </main>
 
@@ -116,6 +118,7 @@
     if (abaAtual === "pResumo") carregarLog();
     if (abaAtual === "pEnt") carregarEnt();
     if (abaAtual === "pPed") carregarPed();
+    if (abaAtual === "pRep") carregarRep();
   }
 
   // ---------- resumo ----------
@@ -146,7 +149,10 @@
       '<div class="stat"><small>Avaliação média</small><b>' + (r.avaliacaoMedia === null ? "-" : String(r.avaliacaoMedia).replace(".", ",") + " ★") + "</b></div>" +
       "</div>";
     h2 += '<div class="card" style="margin-top:14px"><h2>Pedidos nos últimos 7 dias</h2><div class="barras">' + barras + '</div><p class="dica">Barra clara: pedidos. Barra laranja: entregues.</p></div>';
-    h2 += '<div class="card"><h2>Pagamentos</h2><div class="linha-res"><span>Pagos online (teste)</span><span>' + f.pagosOnline + '</span></div><div class="linha-res"><span>Em dinheiro</span><span>' + f.emDinheiro + '</span></div></div>';
+    h2 += '<div class="card"><h2>Pagamentos</h2><div class="linha-res"><span>Pagos online (teste)</span><span>' + f.pagosOnline + '</span></div>' +
+      (f.aReembolsar ? '<div class="linha-res"><span>Reembolsos por fazer (pedidos cancelados)</span><span>' + E.kz(f.aReembolsar) + '</span></div>' : '') +
+      '<div class="linha-res total"><span>A repassar aos entregadores</span><span>' + E.kz(f.aRepassar) + '</span></div><div class="linha-res suave"><span>Já repassado</span><span>' + E.kz(f.repassado) + '</span></div>' +
+      (f.aReceberDeEntregadores ? '<div class="linha-res suave"><span>Comissão em dívida (entregas pagas em dinheiro)</span><span>' + E.kz(f.aReceberDeEntregadores) + '</span></div>' : '') + '</div>';
     h2 += '<div class="card"><h2>Últimas ações</h2><div id="log"><p class="vazio-txt">A carregar...</p></div></div>';
     $("pResumo").innerHTML = h2;
     delete assin.log;
@@ -155,7 +161,7 @@
     if (e.target.id === "irEnt") { e.preventDefault(); filtroEnt = "pendente"; aba("pEnt"); }
   });
 
-  var ACOES = { approve: "Aprovou", reject: "Recusou", suspend: "Suspendeu", reactivate: "Reativou", review: "Reabriu" };
+  var ACOES = { reembolso: "Reembolsou", repasse: "Repassou a", approve: "Aprovou", reject: "Recusou", suspend: "Suspendeu", reactivate: "Reativou", review: "Reabriu" };
   function carregarLog() {
     adm("/registo").then(function (r) {
       if (!r.ok || !$("log")) return;
@@ -317,6 +323,16 @@
       $("listaPed").innerHTML = r.data.pedidos.length ? r.data.pedidos.map(cartaoPed).join("") : '<div class="card"><p class="vazio-txt">Nenhum pedido nesta lista.</p></div>';
     });
   }
+  $("listaPed").addEventListener("click", function (e) {
+    var b = e.target.closest("button[data-reemb]");
+    if (!b) return;
+    if (!confirm("Confirmas que já devolveste o valor ao cliente?")) return;
+    b.setAttribute("disabled", "disabled");
+    adm("/pedidos/" + b.getAttribute("data-reemb") + "/reembolsado", "POST", {}).then(function (r) {
+      if (!r.ok) { b.removeAttribute("disabled"); E.toast((r.data && r.data.erro) || "Não foi possível guardar.", "erro"); return; }
+      E.toast("Reembolso registado.", "ok"); assin.ped = ""; refrescar();
+    });
+  });
   $("fPed").addEventListener("click", function (e) {
     var b = e.target.closest("button");
     if (b) { filtroPed = b.getAttribute("data-f"); assin.ped = ""; carregarPed(); }
@@ -329,11 +345,63 @@
     h += '<div class="trajeto"><div class="lin"><span class="pin pin-a mini">A</span><div><small>Recolha</small><b>' + esc(p.origem) + '</b></div></div><div class="lin"><span class="pin pin-b mini">B</span><div><small>Entrega</small><b>' + esc(p.destino) + "</b></div></div></div>";
     h += '<div class="meta"><span class="grande">' + E.kz(p.preco) + "</span><span>comissão " + E.kz(p.comissao) + "</span><span>" + E.km(p.distanciaKm) + "</span></div>";
     h += "<div>" + pg + "</div>";
-    h += '<div class="meta"><span>Cliente: ' + esc(p.cliente) + "</span></div>";
+    h += '<div class="meta"><span>Pediu: ' + esc(p.cliente) + "</span></div>";
+    h += '<div class="meta" style="margin-top:0"><span>Recolha: ' + esc(p.recolha) + "</span><span>Recebe: " + esc(p.destinatario) + "</span><span>" + esc(String(p.pesoKg).replace(".", ",")) + " kg · " + esc(p.tamanho) + "</span></div>";
     if (p.entregador) h += '<div class="meta" style="margin-top:0"><span>Entregador: ' + esc(p.entregador) + "</span></div>";
+    if (p.reembolso === "pendente") h += '<div class="caixa aviso"><b>Reembolso por fazer:</b> ' + E.kz(p.preco) + ' (pedido cancelado depois de pago).<button type="button" class="btn preto" data-reemb="' + esc(p.id) + '">Marcar como reembolsado</button></div>';
+    if (p.reembolso === "feito") h += '<div class="caixa ok">Reembolso feito.</div>';
     if (p.avaliacao) h += '<div class="caixa ok">' + E.estrelas(p.avaliacao.estrelas) + (p.avaliacao.comentario ? "<br>" + esc(p.avaliacao.comentario) : "") + "</div>";
     return h + "</article>";
   }
+
+  // ---------- repasses manuais ----------
+  // Modelo: o solicitante paga à plataforma; a plataforma retém 10% e repassa 90% ao entregador, à mão por agora.
+  var reps = [];
+  function carregarRep() {
+    adm("/repasses").then(function (r) {
+      if (!r.ok) return;
+      var ass = JSON.stringify(r.data);
+      if (assin.rep === ass) return;
+      assin.rep = ass;
+      reps = r.data.pendentes;
+      var h = '<div class="caixa info" style="margin-top:0;margin-bottom:12px">Faz a transferência ao entregador fora daqui (Multicaixa Express, Unitel Money...) e depois regista o repasse. O saldo é 90% de cada entrega paga. Entregas pagas em dinheiro descontam os 10% da plataforma.</div>';
+      h += reps.length ? reps.map(function (x) {
+        var c = '<article class="card" data-id="' + esc(x.id) + '"><div class="linha-contacto" style="margin-top:0"><div class="quem"><b>' + esc(x.nome) + "</b><small>" + esc(x.telefone) + " · " + x.entregas + " entregas</small></div>";
+        c += '<span class="estado ' + (x.saldo > 0 ? "e-aberto" : "neutro") + '">' + (x.saldo > 0 ? "A repassar " + E.kz(x.saldo) : x.saldo < 0 ? "Deve " + E.kz(-x.saldo) : "Em dia") + "</span></div>";
+        c += '<div class="meta"><span>Já repassado: ' + E.kz(x.repassado) + "</span>" + (x.aguardaPagamento ? "<span>À espera de pagamento do cliente: " + E.kz(x.aguardaPagamento) + "</span>" : "") + "</div>";
+        if (x.saldo > 0) c += '<button type="button" class="btn preto" data-rep="' + esc(x.id) + '">Registar repasse</button>';
+        return c + "</article>";
+      }).join("") : '<div class="card"><p class="vazio-txt">Nenhum repasse pendente.</p></div>';
+      var hs = r.data.historico;
+      h += '<div class="card"><h2>Repasses feitos</h2>' + (hs.length ? '<ul class="lista-log">' + hs.map(function (x) {
+        return "<li><b>" + E.kz(x.valor) + "</b> para " + esc(x.entregador) + (x.nota ? " <small>(" + esc(x.nota) + ")</small>" : "") + "<br><small>" + E.dataHora(x.em) + "</small></li>";
+      }).join("") + "</ul>" : '<p class="vazio-txt">Ainda sem repasses.</p>') + "</div>";
+      $("pRep").innerHTML = h;
+    });
+  }
+  $("pRep").addEventListener("click", function (e) {
+    var b = e.target.closest("button[data-rep]");
+    if (!b) return;
+    var id = b.getAttribute("data-rep"), x = null;
+    for (var i = 0; i < reps.length; i++) if (reps[i].id === id) x = reps[i];
+    if (!x) return;
+    var corpo = document.createElement("div");
+    corpo.innerHTML = '<p style="margin:0">Repasse para <b>' + esc(x.nome) + "</b> (" + esc(x.telefone) + "). Saldo: <b>" + E.kz(x.saldo) + '</b></p>' +
+      '<label>Valor transferido (Kz)</label><input class="v" type="number" inputmode="numeric" min="1" max="' + x.saldo + '" value="' + x.saldo + '">' +
+      '<label>Nota (opcional)</label><input class="n" maxlength="80" placeholder="Ex: Express, ref. 12345">' +
+      '<p class="erro"></p><button type="button" class="btn ok-btn">Confirmar que já transferi</button>';
+    var sh = E.sheet({ titulo: "Registar repasse", corpo: corpo });
+    corpo.querySelector(".ok-btn").addEventListener("click", function () {
+      var btn = this, er = corpo.querySelector(".erro"), v = Math.round(Number(corpo.querySelector(".v").value));
+      if (!(v >= 1 && v <= x.saldo)) { er.textContent = "O valor deve ir de 1 Kz até " + E.kz(x.saldo) + "."; return; }
+      btn.setAttribute("disabled", "disabled");
+      adm("/entregadores/" + x.id + "/repasse", "POST", { valor: v, nota: corpo.querySelector(".n").value }).then(function (r) {
+        btn.removeAttribute("disabled");
+        if (!r.ok) { er.textContent = (r.data && r.data.erro) || "Não foi possível guardar."; return; }
+        E.toast("Repasse registado.", "ok"); sh.fechar(); assin.rep = ""; refrescar();
+      });
+    });
+  });
 
   // ---------- atualização ----------
   function refrescar() {

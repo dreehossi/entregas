@@ -80,6 +80,7 @@
       '<form id="kycForm" novalidate>' +
       '<label>Nome completo</label><input name="nome" maxlength="60" autocomplete="name">' +
       '<label>Telemóvel</label><input name="telefone" type="tel" inputmode="numeric" maxlength="9" placeholder="9XXXXXXXX" autocomplete="tel">' +
+      '<label>Meio de transporte</label><select name="veiculo"><option value="moto">Mota (até 25 kg)</option><option value="bicicleta">Bicicleta (até 10 kg)</option><option value="a-pe">A pé (até 5 kg)</option><option value="carro">Carro (até 300 kg)</option></select>' +
       '<label>Fotografia do bilhete de identidade</label><input name="documento" type="file" accept="image/*">' +
       '<label>Selfie</label><input name="selfie" type="file" accept="image/*" capture="user">' +
       '<p class="dica">Os documentos só são vistos pela equipa de verificação. Durante os testes, usa fotografias de teste.</p>' +
@@ -98,7 +99,7 @@
     msg.textContent = "A enviar..."; btn.setAttribute("disabled", "disabled");
     Promise.all([reduzir(doc), reduzir(selfie)]).then(function (fs) {
       var fd = new FormData();
-      fd.append("nome", nome); fd.append("telefone", tel); fd.append("documento", fs[0]); fd.append("selfie", fs[1]);
+      fd.append("nome", nome); fd.append("telefone", tel); fd.append("documento", fs[0]); fd.append("selfie", fs[1]); fd.append("veiculo", f.veiculo.value);
       return E.api("/api/couriers", { method: "POST", body: fd });
     }).then(function (r) {
       if (!r.ok) { msg.textContent = r.data.erro || "Não foi possível enviar."; btn.removeAttribute("disabled"); return; }
@@ -130,13 +131,21 @@
     } else {
       h += '<div class="caixa ' + (me.kyc === "pendente" ? "aviso" : "erro-caixa") + '" style="margin-top:0">' + KYC_TXT[me.kyc] + (me.motivo ? "<br><b>Motivo:</b> " + esc(me.motivo) : "") + "</div>";
     }
+    if (me.kyc === "aprovado") {
+      h += '<div class="resumo" style="margin-top:12px"><div class="item"><b>' + E.kz(Math.max(0, s.saldo)) + "</b><small>A receber</small></div><div class=\"item\"><b>" + E.kz(s.repassado) + "</b><small>Já recebido</small></div><div class=\"item\"><b>" + E.kz(s.aguardaPagamento) + "</b><small>À espera do cliente</small></div></div>";
+      h += '<p class="dica">Recebes 90% de cada entrega paga. Os repasses são feitos pela plataforma, à mão. O total recebido aparece aqui.</p>';
+    }
+    if (me.kyc === "aprovado") {
+      h += '<div class="linha-contacto" style="margin-top:14px"><div class="quem"><b>' + (me.online ? "Disponível para entregas" : "Indisponível") + "</b><small>" + esc(VEIC_ROT[me.veiculo] || me.veiculo) + (me.online ? (me.localizacao ? " · localização ativa" : " · a obter localização...") : "") + '</small></div>' +
+        '<button type="button" class="btn mini ' + (me.online ? "sec" : "") + '" data-online="' + (me.online ? "0" : "1") + '">' + (me.online ? "Pausar" : "Ficar disponível") + "</button></div>";
+    }
     return h + "</div>";
   }
+  var VEIC_ROT = { moto: "Mota", bicicleta: "Bicicleta", "a-pe": "A pé", carro: "Carro" };
 
   // ---------- cartões de pedidos ----------
   function pagamento(o) {
     if (o.pago) return '<span class="estado pago">Pago (teste)</span>';
-    if (o.metodo === "dinheiro") return '<span class="estado neutro">Cobrar em dinheiro</span>';
     return '<span class="estado e-aberto">Pagamento pendente</span>';
   }
   function trajetoOuAviso(o) {
@@ -146,7 +155,10 @@
   function cartaoDisp(o, verificado) {
     var h = '<article class="card pedido" data-id="' + o.id + '"><div class="linha-topo"><b>' + esc(o.descricao) + '</b><span class="meta" style="margin:0"><span class="grande">+' + E.kz(o.ganho) + "</span></span></div>";
     h += trajetoOuAviso(o);
-    h += '<div class="meta"><span>' + E.km(o.distanciaKm) + "</span><span>~" + E.min(o.duracaoMin) + "</span><span>" + E.hora(o.criadoEm) + "</span></div>" + pagamento(o);
+    h += '<div class="meta"><span>' + E.km(o.distanciaKm) + "</span><span>~" + E.min(o.duracaoMin) + "</span><span>" + esc(String(o.pesoKg).replace(".", ",")) + " kg · " + esc(o.tamanho) + "</span><span>" + E.hora(o.criadoEm) + "</span></div>";
+    if (o.distRecolhaKm !== null && o.distRecolhaKm !== undefined) h += '<div class="caixa info" style="margin-top:4px"><b>' + E.km(o.distRecolhaKm) + "</b> de ti até à recolha</div>";
+    if (o.obs) h += '<div class="caixa aviso" style="margin-top:6px"><b>Observações:</b> ' + esc(o.obs) + "</div>";
+    h += pagamento(o);
     if (verificado) h += '<div class="linha-btn"><button type="button" class="btn sec" data-acao="rota">Ver rota</button><button type="button" class="btn" data-acao="aceitar">Aceitar</button></div>';
     else h += '<div class="caixa aviso">Precisas de verificação aprovada para aceitar entregas.</div>';
     return h + "</article>";
@@ -157,12 +169,15 @@
     var h = '<article class="card pedido" data-id="' + o.id + '"><div class="linha-topo"><b>' + esc(o.descricao) + "</b>" + E.chipEstado(o.status) + "</div>";
     h += E.passos(o.status) + E.trajeto(o.origem, o.destino);
     h += '<div class="meta"><span class="grande">+' + E.kz(o.ganho) + "</span><span>" + E.km(o.distanciaKm) + "</span></div>" + pagamento(o);
-    if (!o.pago && o.metodo === "dinheiro") h += '<div class="caixa aviso">Cobra <b>' + E.kz(o.preco) + "</b> em dinheiro ao cliente quando entregares.</div>";
-    if (o.cliente) h += '<div class="linha-contacto"><div class="quem"><small>Cliente</small><b>' + esc(o.cliente.nome) + "</b></div>" + E.contactoBtns(o.cliente.telefone) + "</div>";
+    h += '<div class="meta"><span>' + esc(String(o.pesoKg).replace(".", ",")) + " kg · " + esc(o.tamanho) + "</span></div>";
+    if (o.obs) h += '<div class="caixa aviso" style="margin-top:6px"><b>Observações:</b> ' + esc(o.obs) + "</div>";
+    if (o.recolha && !recolhida) h += '<div class="linha-contacto"><div class="quem"><small>Contacto na recolha</small><b>' + esc(o.recolha.nome) + "</b></div>" + E.contactoBtns(o.recolha.telefone) + "</div>";
+    if (o.destinatario) h += '<div class="linha-contacto"><div class="quem"><small>Destinatário (dá-te o código)</small><b>' + esc(o.destinatario.nome) + "</b></div>" + E.contactoBtns(o.destinatario.telefone) + "</div>";
+    if (o.cliente && (!o.destinatario || o.cliente.telefone !== o.destinatario.telefone)) h += '<div class="linha-contacto"><div class="quem"><small>Quem pediu</small><b>' + esc(o.cliente.nome) + "</b></div>" + E.contactoBtns(o.cliente.telefone) + "</div>";
     h += '<div class="caixa info" style="margin-top:12px">' + (recolhida ? "Segue para o ponto B e entrega a encomenda." : "Segue para o ponto A e recolhe a encomenda.") + "</div>";
     h += '<button type="button" class="btn preto" data-acao="mapa">Abrir mapa e rota</button>';
     if (!recolhida) h += '<button type="button" class="btn" data-acao="recolher">Recolhi a encomenda</button>';
-    else h += '<label>Código de confirmação do cliente</label><input class="pin-in" inputmode="numeric" maxlength="4" placeholder="4 dígitos" autocomplete="off"><p class="erro"></p><button type="button" class="btn" data-acao="entregar">Confirmar entrega</button>';
+    else h += '<label>Código de confirmação (quem recebe dá-te este código)</label><input class="pin-in" inputmode="numeric" maxlength="4" placeholder="4 dígitos" autocomplete="off"><p class="erro"></p><button type="button" class="btn" data-acao="entregar">Confirmar entrega</button>';
     return h + "</article>";
   }
 
@@ -187,7 +202,18 @@
     if (assinaturas.perfil !== ass) { assinaturas.perfil = ass; $("cartaoKyc").innerHTML = perfil(me); }
     $("area").hidden = false;
     var verificado = me.kyc === "aprovado";
-    painel("pDisp", dados.abertos, function (o) { return cartaoDisp(o, verificado); }, "Sem pedidos por agora. A lista atualiza sozinha.");
+    var av = $("avisoDisp");
+    if (!av) { av = document.createElement("div"); av.id = "avisoDisp"; $("pDisp").parentNode.insertBefore(av, $("pDisp")); }
+    var aviso = "";
+    if (me.kyc === "aprovado" && !me.online) aviso = '<div class="caixa aviso" style="margin-top:0;margin-bottom:12px">Estás indisponível. Toca em "Ficar disponível" no teu perfil para receber pedidos.</div>';
+    else {
+      if (verificado && !me.localizacao) aviso += '<div class="caixa aviso" style="margin-top:0;margin-bottom:12px">Ativa a localização do telemóvel para ver os pedidos mais perto de ti, por ordem de distância.</div>';
+      if (dados.ocultos) aviso += '<div class="caixa info" style="margin-top:0;margin-bottom:12px">' + dados.ocultos + (dados.ocultos === 1 ? " pedido não aparece" : " pedidos não aparecem") + " porque a encomenda não cabe no teu meio de transporte.</div>";
+      if (dados.longe) aviso += '<div class="caixa info" style="margin-top:0;margin-bottom:12px">' + dados.longe + (dados.longe === 1 ? " pedido está" : " pedidos estão") + " longe de ti (mais de 25 km até à recolha).</div>";
+    }
+    if (av.innerHTML !== aviso) av.innerHTML = aviso;
+    painel("pDisp", dados.abertos, function (o) { return cartaoDisp(o, verificado); }, "Sem pedidos compatíveis por agora. A lista atualiza sozinha.");
+    enviarEstado();
     painel("pCurso", dados.minhas, cartaoCurso, "Não tens entregas em curso.");
     painel("pHist", dados.historico, cartaoHist, "Ainda não fizeste entregas.");
     var bs = document.querySelectorAll("#abas button");
@@ -195,6 +221,31 @@
     bs[1].textContent = "Em curso" + (dados.minhas.length ? " (" + dados.minhas.length + ")" : "");
     gerirGps(dados.minhas.map(function (o) { return o.id; }));
   }
+
+  // Envia a localização atual (e a disponibilidade) para o servidor encontrar pedidos perto de ti.
+  var estadoT = 0, aEnviar = false;
+  function enviarEstado(extra) {
+    if (!courierId || !dados || dados.entregador.kyc !== "aprovado" || aEnviar) return;
+    var agora = Date.now();
+    if (!extra && agora - estadoT < 25000) return;
+    if (!extra && dados.entregador.online === false) return;
+    var corpo = {};
+    if (extra) for (var k in extra) corpo[k] = extra[k];
+    var mandar = function () {
+      aEnviar = true; estadoT = Date.now();
+      E.api("/api/courier/estado", { method: "POST", headers: { "x-courier-id": courierId }, body: corpo }).then(function () { aEnviar = false; if (extra) carregar(); }, function () { aEnviar = false; });
+    };
+    if (E.gps) { corpo.lat = E.gps.lat; corpo.lng = E.gps.lng; mandar(); return; }
+    if (!navigator.geolocation) { mandar(); return; }
+    aEnviar = true; estadoT = Date.now();
+    navigator.geolocation.getCurrentPosition(function (p) {
+      aEnviar = false; corpo.lat = p.coords.latitude; corpo.lng = p.coords.longitude; mandar();
+    }, function () { aEnviar = false; if (extra) mandar(); }, { enableHighAccuracy: false, timeout: 10000, maximumAge: 30000 });
+  }
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest("button[data-online]");
+    if (b) enviarEstado({ online: b.getAttribute("data-online") === "1" });
+  });
 
   var aCarregar = false;
   function carregar() {
